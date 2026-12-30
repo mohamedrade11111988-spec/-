@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     bitget_api_passphrase: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: str | None = None
+    dashboard_token: SecretStr | None = None
 
     @field_validator("database_url")
     @classmethod

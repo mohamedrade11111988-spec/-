@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الشبكة الذكية</title>
+<style>
+body{margin:0;padding:16px;background:#0d1117;color:#e6edf3;font:15px system-ui}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.c{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:12px}
+b{display:block;font-size:20px}
+button,input{background:#21262d;color:inherit;border:1px solid #30363d;border-radius:8px;padding:8px 12px}
+svg{width:100%;height:240px;margin-top:8px}
+</style></head><body>
+<h2>لوحة التداول الورقي</h2>
+<form id="f"><input id="t" type="password" placeholder="رمز الدخول"> <button>دخول</button>
+<button type="button" id="all">إيقاف الكل</button></form>
+<p id="msg"></p><div class="cards" id="totals"></div><div class="cards" id="grids"></div>
+<div class="c" id="detail" hidden><div id="title"></div><svg id="chart" viewBox="0 0 400 240" preserveAspectRatio="none"></svg></div>
+<h3>سجل العمليات</h3><div class="c" id="log"></div>
+<script>
+const $=i=>document.getElementById(i);let token=sessionStorage.getItem("t")||"",data=[],open=null;
+async function api(path,method="GET"){const r=await fetch(path,{method,headers:{Authorization:"Bearer "+token}});
+if(!r.ok)throw Error(r.status==401?"رمز غير صحيح":"خطأ "+r.status);return r.json()}
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.appendChild(e);return e}
+function card(parent,label,value){const d=el("div",label,parent);d.className="c";el("b",value,d);return d}
+function render(){$("totals").replaceChildren();$("grids").replaceChildren();
+const sum=k=>data.reduce((a,g)=>a+g[k],0);
+card($("totals"),"رأس المال المخصص",data.filter(g=>g.status=="active").reduce((a,g)=>a+g.capital,0).toFixed(2));
+card($("totals"),"ربح محقق تقديري",sum("profit").toFixed(4));
+card($("totals"),"أوامر شراء / بيع",sum("buys")+" / "+sum("sells"));
+for(const g of data){const c=card($("grids"),"#"+g.id+" "+g.symbol,g.status);
+el("div",g.capital.toFixed(2)+" USDT | ربح "+g.profit.toFixed(4),c);
+el("button","التفاصيل",c).onclick=()=>detail(g.id);
+el("button","إيقاف",c).onclick=()=>stop("?grid_id="+g.id)}}
+function line(y,color){const l=document.createElementNS("http://www.w3.org/2000/svg","line");
+for(const[k,v]of Object.entries({x1:0,x2:400,y1:y,y2:y,stroke:color,"stroke-dasharray":"4"}))l.setAttribute(k,v);$("chart").appendChild(l)}
+async function detail(id){open=id;try{const closes=await api("/api/grids/"+id+"/chart"),g=data.find(x=>x.id==id);
+const all=[...closes,g.lower,g.upper],min=Math.min(...all),span=Math.max(...all)-min||1;
+const y=p=>230-(p-min)/span*220;$("chart").replaceChildren();
+g.orders.forEach(o=>line(y(o.price),o.side=="buy"?"#3fb950":"#f85149"));line(y(g.lower),"#8b949e");line(y(g.upper),"#8b949e");
+const p=document.createElementNS("http://www.w3.org/2000/svg","polyline");
+p.setAttribute("points",closes.map((c,i)=>i*400/(closes.length-1)+","+y(c)).join(" "));
+p.setAttribute("fill","none");p.setAttribute("stroke","#58a6ff");$("chart").appendChild(p);
+$("title").textContent=g.symbol+" | آخر إغلاق "+closes.at(-1)+" | أخضر: شراء، أحمر: بيع";$("detail").hidden=false}
+catch(e){$("msg").textContent=e.message}}
+async function load(){if(!token)return;try{data=await api("/api/grids");render();const ev=await api("/api/events");
+$("log").replaceChildren();ev.forEach(x=>el("div",x,$("log")));if(open)detail(open);
+$("msg").textContent=data.length?"":"لا توجد شبكات"}catch(e){$("msg").textContent=e.message}}
+async function stop(q){if($("msg").dataset.q!==q){$("msg").dataset.q=q;$("msg").textContent="اضغط مرة أخرى لتأكيد الإيقاف";return}
+delete $("msg").dataset.q;try{await api("/api/stop"+q,"POST");load()}catch(e){$("msg").textContent=e.message}}
+$("f").onsubmit=e=>{e.preventDefault();token=$("t").value;sessionStorage.setItem("t",token);load()};
+$("all").onclick=()=>stop("");load();setInterval(load,15000);
+</script></body></html>

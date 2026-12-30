@@ -1,37 +1,83 @@
-# Project Status
+# حالة المشروع (2026-12-30)
 
-## Phase 1: Core infrastructure bootstrap
+## تم إنجازه
+- الإعدادات ونقطة /health (سابقاً).
+- تشفير مفاتيح API، جداول credentials/grids/orders مع قيود منع تكرار الأوامر، Migration أولى.
+- مخطط شبكة Geometric يراعي الرسوم والدقة والحد الأدنى للطلب.
+- Dockerfile وrailway.json وملف CI.
 
-**Status:** In progress
+## تم اختباره
+- 7 اختبارات ناجحة محلياً (Python 3.12). توليد SQL للـ Migration (وضع offline).
 
-### Implemented
-- Repository documentation and explicit Spot-only safety boundaries.
-- Python package metadata and development/test tooling configuration.
-- Environment variable template with paper trading as the default.
-- Typed settings model with secret-value masking and PostgreSQL URL validation.
-- Minimal FastAPI process health endpoint.
-- Initial configuration tests.
+## لم يُختبر
+- Migration على PostgreSQL حقيقي، بناء Docker، النشر على Railway، تشغيل CI.
 
-### Not yet implemented or verified
-- PostgreSQL connection lifecycle, schema, and migrations.
-- Encryption-key generation/validation and credential encryption service.
-- CI workflow and automated test execution in GitHub.
-- Railway service definitions and deployment verification.
-- Runtime integration tests.
+## أخطاء مكتشفة / مصلحة
+- حُذفت مفاتيح Bitget من .env.example (تُدخل من Telegram حسب المتطلبات).
+- متبقٍ: حقول bitget_* ما زالت في config.py.
 
-### Safety notes
-- No exchange order placement exists in this phase.
-- No live trading is enabled by default.
-- Exchange credentials must not be committed; use deployment secrets.
-- Bitget API credentials must never include withdrawal permission.
+## المتبقي
+موصل Bitget، Order Engine، Paper Trading، Risk Engine، التحليل وإعادة التمركز، المجموعة، Telegram، Dashboard.
+باقي الجداول تضاف مع وحداتها.
 
-### Verification
-- Repository writes and file retrieval have been verified through GitHub.
-- Python test suite has not yet been executed in a project runtime.
-- No Railway deployment has been performed.
+## نسبة الإنجاز التقديرية: 10%
+لا يوجد أي تنفيذ أوامر حالياً.
 
-### Next actions
-1. Add database engine/session lifecycle and Alembic migrations.
-2. Add encryption utility with key validation and tests.
-3. Add CI checks, Dockerfile, and Railway deployment configuration.
-4. Run tests and update this file with actual results before closing Phase 1.
+## المرحلة الثانية (جزئياً)
+- أضيف: موصل Bitget Spot (CCXT)، محاكي ورقي، محرك أوامر يمنع التكرار بعد إعادة التشغيل، جدول grid_levels.
+- مختبر: 11 اختباراً ناجحاً (SQLite + محاكي).
+- غير مختبر: الاتصال الفعلي بـ Bitget (وخاصة خطأ "الأمر غير موجود")، PostgreSQL.
+- قيود معروفة: أمر ملغي بتنفيذ جزئي لا يُنشأ له بيع؛ رصيد المحاكي لا يُحفظ؛ لا يوجد Worker بعد؛ لا إعادة محاولة عند أخطاء الشبكة.
+- أمر التداول الحقيقي محظور افتراضياً.
+- نسبة الإنجاز التقديرية: 18%
+
+## المرحلة الثالثة (جزئياً)
+- أضيف: حدود المخاطر (أوامر مفتوحة، تعرض لكل شبكة وأوامر مفتوحة إجمالية، انحراف السعر)، Kill Switch، معالجة الشراء الجزئي الملغي، Worker ورقي، CLI.
+- مختبر: 14 اختباراً ناجحاً. غير مختبر: Worker وCLI مع Bitget وPostgreSQL.
+- ينقص: حد الخسارة اليومية والتراجع، تنبيهات، Worker للتداول الحقيقي. بيع ملغي يضع الشبكة needs_review.
+- Railway: خدمة API بفحص /health (يُضبط من الواجهة)، وخدمة Worker بأمر `python -m app.worker` (نسخة واحدة فقط).
+- نسبة الإنجاز التقديرية: 25%
+
+## المرحلة الخامسة (جزئياً)
+- أضيف: بوت Telegram عربي (إنشاء ورقي، عرض، تفاصيل، إيقاف/تشغيل، مفاتيح مشفرة)، إشعارات التنفيذ.
+- مختبر: 16 اختباراً ناجحاً للمنطق. غير مختبر: الاتصال الفعلي بـ Telegram وBitget.
+- ينقص: باقي القوائم، حذف المفاتيح، التقارير. حالة المحادثة لا تُحفظ بعد إعادة التشغيل.
+- خدمة Railway ثالثة: `python -m app.bot` (نسخة واحدة).
+- نسبة الإنجاز التقديرية: 33%
+
+## المرحلة الثالثة (تكملة)
+- أضيف: تحليل ATR/ADX/RSI/Bollinger/EMA على شموع 1h المغلقة واقتراح الحدود والمستويات (خيار «تلقائي» في البوت).
+- القواعد ثابتة وليست تعلماً آلياً، ولم تُختبر تاريخياً (Backtest) ولا على بيانات Bitget الفعلية.
+- ينقص: إعادة التمركز، الدعم والمقاومة، Volume Profile، دفتر الأوامر، سجل القرارات.
+- نسبة الإنجاز التقديرية: 40%
+
+## إعادة التمركز
+- عند خروج السعر 2% عن النطاق: فترة تهدئة 6 ساعات وحد مرتين يومياً للعملة. تُلغى أوامر الشراء فقط،
+  تبقى أوامر البيع، وتُنشأ شبكة بديلة برأس المال الحر. تعمل تلقائياً في الوضع الورقي.
+- لا توجد تكلفة رسوم للإلغاء محسوبة، ولا توسيع/تضييق داخل النطاق، ولا استرجاع آلي لو فشل إنشاء البديلة (تنبيه فقط).
+- مختبر على المحاكي فقط. نسبة الإنجاز التقديرية: 47%
+
+## المرحلة الرابعة
+- أضيف: مجموعة حتى 10 عملات (توزيع حسب التقلب والاتجاه والارتباط، احتياطي 10%، حد 25% للعملة)، إنشاء وإيقاف من البوت.
+- مختبر ببيانات اصطناعية فقط. ينقص: السيولة والأداء التاريخي في التقييم، إعادة التوزيع، تعديل النسب يدوياً.
+- حد التعرض الإجمالي في الـ Worker هو 1000 USDT.
+- نسبة الإنجاز التقديرية: 54%
+
+## المرحلة السادسة (جزئياً)
+- أضيفت لوحة عربية على / برمز DASHBOARD_TOKEN: ملخص، شبكات، خط سعر مع أوامر، إيقاف. تحديث كل 15 ثانية.
+- مختبر: الدخول والإيقاف (26 اختباراً). لم تُفحص بصرياً في متصفح.
+- ينقص: WebSocket، شموع، الربح غير المحقق، سجل العمليات، صفحة المجموعة.
+- نسبة الإنجاز التقديرية: 62%
+
+## اختبار التكامل
+- على PostgreSQL 16 محلي: Migrations (نزول وصعود)، إنشاء من البوت، Worker، إعادة تمركز، ملخص اللوحة. 27 اختباراً ناجحاً.
+- خدمة API أقلعت واستجابت. السوق وTelegram في الاختبار بدائل، لا اتصال فعلي.
+- اختبار التكامل يمسح قاعدة TEST_DATABASE_URL: لا تضع فيه قاعدة الإنتاج.
+
+## حد الخسارة
+- عند هبوط قيمة الشبكة 10% من رأس مالها: إلغاء الشراء وإبقاء البيع، دون بيع بسعر السوق. 28 اختباراً ناجحاً.
+- قيود: النسبة ثابتة، تُحسب لكل شبكة (تبدأ من جديد بعد إعادة التمركز)، لا حد يومي للمحفظة.
+
+## سجل العمليات
+- جدول events: بدء، تنفيذ، إلغاء، إعادة تمركز، حد الخسارة، إيقاف. يظهر في البوت واللوحة. 29 اختباراً ناجحاً.
+- ينقص: أخطاء API وإعادة التشغيل، وأسباب قرارات التحليل.
