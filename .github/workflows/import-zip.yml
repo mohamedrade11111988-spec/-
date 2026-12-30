@@ -1,0 +1,53 @@
+name: Import project ZIP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "smart-grid-log.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  extract-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate and extract archive
+        shell: bash
+        run: |
+          test -f smart-grid-log.zip
+          python - <<'PY'
+          from pathlib import PurePosixPath
+          from zipfile import ZipFile
+          archive = ZipFile("smart-grid-log.zip")
+          for item in archive.infolist():
+              path = PurePosixPath(item.filename)
+              if path.is_absolute() or ".." in path.parts:
+                  raise SystemExit(f"Unsafe archive path: {item.filename}")
+              mode = item.external_attr >> 16
+              if mode & 0o170000 == 0o120000:
+                  raise SystemExit(f"Symlink is not allowed: {item.filename}")
+          archive.extractall("/tmp/project-import")
+          PY
+
+      - name: Copy project files into repository root
+        run: |
+          rsync -a --exclude='.git' --exclude='smart-grid-log.zip' /tmp/project-import/ ./
+
+      - name: Commit imported project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No project changes to commit."
+            exit 0
+          fi
+          git commit -m "Import Smart Grid project from ZIP"
+          git push
