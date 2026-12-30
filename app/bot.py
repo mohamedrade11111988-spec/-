@@ -22,6 +22,7 @@ def main():
                 msg = update.get("message") or {}
                 chat = msg.get("chat", {})
                 if str(chat.get("id")) != owner or chat.get("type") != "private":
+                    logging.warning("bot: ignored a chat that does not match TELEGRAM_CHAT_ID")
                     continue
                 if is_secret_step(state):  # remove the secret from the chat first
                     call("deleteMessage", chat_id=owner, message_id=msg["message_id"])
@@ -29,7 +30,9 @@ def main():
                     reply = handle(msg.get("text", ""), state, db, public, key)
                 call("sendMessage", chat_id=owner, text=reply, reply_markup=keyboard)
         except Exception as exc:
-            logging.error("bot: %s", type(exc).__name__)
+            # The status code only: the request URL contains the bot token.
+            status = getattr(getattr(exc, "response", None), "status_code", "")
+            logging.error("bot: %s %s", type(exc).__name__, status)
             time.sleep(5)
 
 
