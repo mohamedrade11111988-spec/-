@@ -142,3 +142,12 @@
 - Important limitation: virtual wallet ledger is currently an independent demo cash ledger; it does not yet reserve/release grid capital or synchronize balances with Telegram-created grids. It never touches Bitget funds.
 - CI run 52942122411: 43 passed, 3 warnings. Railway deployment a7d83e26-a6dd-4a09-abe5-bf002e2eb8fc for commit 3984437b818ee5ed846a8e220d71e68240459815 SUCCESS; app and PostgreSQL online, one replica each, no active warnings/criticals.
 - Browser-level verification of TradingView iframe rendering and mobile layout remains outstanding.
+
+## Live grid-level chart overlay update (2026-12-31)
+- Replaced the isolated TradingView iframe with TradingView Lightweight Charts v4.2.2, allowing app-owned grid levels to be drawn over OHLCV candles.
+- Added authenticated per-grid chart API: `/api/grids/{id}/chart?timeframe=` supports 1m/5m/15m/1h/4h/1d and returns timestamped OHLCV plus current Bitget Spot ticker price.
+- Added Bitget CCXT OHLCV adapter method; selected grid renders lower/upper bounds, each buy/sell level, open order lines, and current price labels.
+- Chart refreshes every 10 seconds while the selected grid remains open; timeframe selector resets the series; chart zoom is preserved during ordinary refresh.
+- Added official TradingView link for the selected Bitget symbol. The link opens TradingView's own chart; custom bot levels remain overlaid in this dashboard, not automatically transferred into the user's TradingView.com account.
+- CI run 52944482652: 43 passed, 3 warnings. Frontend-only final link change is commit e40b626c8ff18350a447f49f8beaae6a0062d86d and triggers a fresh CI/deployment.
+- Remaining verification: browser-level visual/interaction test on mobile, and real-world confirmation that each selected Bitget symbol is available on TradingView's symbol catalog. Chart market data is sourced from Bitget via CCXT; TradingView supplies the charting library, not the market feed.
