@@ -31,4 +31,13 @@ def test_auth_list_and_stop(monkeypatch):
     assert client.get("/api/grids", headers=headers).json()[0]["symbol"] == "BTC/USDT"
     client.post("/api/stop", headers=headers)
     assert grid.status == "stopped"
+    resumed = client.post(f"/api/grids/{grid.id}/resume", headers=headers)
+    assert resumed.status_code == 200 and grid.status == "active"
+    retired = client.post(f"/api/grids/{grid.id}/retire", headers=headers)
+    assert retired.status_code == 200 and grid.status == "retiring"
+    saved = client.post("/api/risk", headers=headers,
+                        json={"loss": 8, "daily": 4, "exposure": 750})
+    assert saved.status_code == 200
+    assert client.get("/api/risk", headers=headers).json() == {
+        "loss": "8", "daily": "4", "exposure": "750"}
     app.dependency_overrides.clear()
