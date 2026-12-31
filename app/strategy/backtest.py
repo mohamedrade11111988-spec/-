@@ -18,7 +18,8 @@ def backtest(candles, capital: Decimal, market) -> dict:
     if len(candles) < WARMUP + 100:
         raise ValueError("not enough history")
     past, future = candles[:WARMUP], candles[WARMUP:]
-    s = suggest(past, capital, market)
+    # Simulate downtrend starts too: skipping them would hide the bad cases.
+    s = suggest(past, capital, market, allow_downtrend=True)
     plan = plan_grid(capital, s.lower, s.upper, s.levels, market)
     first = Decimal(str(past[-1][2]))
     engine = create_engine("sqlite://")
@@ -47,7 +48,7 @@ def backtest(candles, capital: Decimal, market) -> dict:
         profit = exchange.equity(price) - capital
     engine.dispose()
     return {
-        "candles": len(future), "levels": s.levels, "cycles": cycles, "stopped": stopped,
+        "candles": len(future), "regime": s.regime, "levels": s.levels, "cycles": cycles, "stopped": stopped,
         "profit": profit, "profit_pct": profit / capital * 100, "drawdown_pct": drawdown * 100,
         "hold_pct": (price * (1 - market.fee_rate) ** 2 / first - 1) * 100,
     }

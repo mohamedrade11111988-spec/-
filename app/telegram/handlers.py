@@ -12,6 +12,7 @@ from app.strategy.analysis import suggest
 from app.strategy.grid import plan_grid
 from app.telegram.backtest import handle_backtest
 from app.telegram.edit import handle_edit
+from app.telegram.errors import ar
 from app.telegram.group import BUTTON, handle_group
 from app.telegram.panel import BUTTON as PANEL
 from app.telegram.panel import RISK, SUMMARY, TEST, resume, summary
@@ -84,7 +85,7 @@ def handle(text, state, db, public, key) -> str:
                             public.market(d["symbol"]))
             except Exception as exc:
                 state.clear()
-                reason = str(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
+                reason = ar(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
                 return f"لا أقترح شبكة: {reason}"
             d.update(lower=s.lower, upper=s.upper, levels=Decimal(s.levels))
             state["steps"], step = [], "levels"
@@ -122,7 +123,7 @@ def handle(text, state, db, public, key) -> str:
                              public.market(d["symbol"]))
         except Exception as exc:
             state.clear()
-            reason = str(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
+            reason = ar(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
             return f"لا يمكن إنشاء الشبكة: {reason}"
         state["plan"] = plan
         profits = [c.net_profit for c in plan]

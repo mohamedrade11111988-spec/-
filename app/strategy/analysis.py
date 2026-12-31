@@ -58,13 +58,14 @@ class Suggestion:
     rsi: float
 
 
-def suggest(candles, capital: Decimal, market: Market) -> Suggestion:
+def suggest(candles, capital: Decimal, market: Market,
+            allow_downtrend=False) -> Suggestion:
     i = indicators(candles)
     if i["adx"] <= 25:
         regime = "ranging"
     else:
         regime = "uptrend" if i["ema_fast"] > i["ema_slow"] else "downtrend"
-    if regime == "downtrend":
+    if regime == "downtrend" and not allow_downtrend:
         raise ValueError("strong downtrend: a new spot grid is not advised now")
     price, atr = i["price"], i["atr"]
     low = min(i["bb_low"], price - 6 * atr)

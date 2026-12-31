@@ -29,3 +29,10 @@ def test_short_history_and_bot_command():
     public = Public()
     public.candles = lambda s, tf, limit: candles(lambda i: 100 + 3 * sin(i / 3))
     assert "النتيجة" in handle("اختبار BTC 370", {}, None, public, None)
+
+
+def test_downtrend_start_is_simulated_and_flagged():
+    public = Public()
+    public.candles = lambda s, tf, limit: candles(lambda i: 400 - i * 0.4)
+    text = handle("اختبار BTC 370", {}, None, public, None)
+    assert "النتيجة" in text and "هبوط قوي" in text

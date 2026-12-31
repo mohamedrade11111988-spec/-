@@ -5,6 +5,7 @@ from app.db.models import Grid
 from app.db.settings import put
 from app.execution.rebalance import locked_capital
 from app.strategy.grid import plan_grid
+from app.telegram.errors import ar
 
 
 def handle_edit(parts, db, public) -> str:
@@ -21,7 +22,7 @@ def handle_edit(parts, db, public) -> str:
     try:
         plan_grid(free, lower, upper, levels, public.market(grid.symbol))
     except ValueError as exc:
-        return f"لا يمكن التعديل (رأس المال الحر {free:.2f}): {exc}"
+        return f"لا يمكن التعديل (رأس المال الحر {free:.2f}): {ar(exc)}"
     except Exception:
         return "تعذر جلب بيانات السوق."
     value = f"{lower},{upper},{levels}"
