@@ -151,3 +151,14 @@
 - Added official TradingView link for the selected Bitget symbol. The link opens TradingView's own chart; custom bot levels remain overlaid in this dashboard, not automatically transferred into the user's TradingView.com account.
 - CI run 52944482652: 43 passed, 3 warnings. Frontend-only final link change is commit e40b626c8ff18350a447f49f8beaae6a0062d86d and triggers a fresh CI/deployment.
 - Remaining verification: browser-level visual/interaction test on mobile, and real-world confirmation that each selected Bitget symbol is available on TradingView's symbol catalog. Chart market data is sourced from Bitget via CCXT; TradingView supplies the charting library, not the market feed.
+
+## Backtesting and multi-timeframe reposition dashboard update (2026-12-31)
+- Added authenticated dashboard Backtesting endpoint and UI form for symbol, capital, timeframe (15m/1h/4h/1d), and historical candle count. It reuses the existing historical Paper engine and reports simulated P/L, return, drawdown, completed cycles, hold comparison, starting regime, and stop status.
+- Added authenticated multi-timeframe grid-reposition preview for active grids. It evaluates closed-candle indicators on 1h/4h/1d (ADX, RSI, EMA trend), proposes a grid range/level count using the selected timeframe, and reports trend alignment. User approval is required before queueing a Paper-only reposition.
+- Approved reposition stores the selected timeframe; the worker uses it when fetching closed candles and retains a compatibility fallback for older test market adapters.
+- Added persisted default AI analysis timeframe in dashboard preferences and a dedicated Backtesting navigation entry.
+- Fixed a JavaScript parse error in the dashboard detail handler: it used await inside a non-async function, preventing the dashboard script from running correctly.
+- Regression tests cover dashboard Backtesting, multi-timeframe preview, timeframe approval, and unsupported timeframe rejection. CI run 52949549575: 44 passed, 3 warnings (Python 3.12 / PostgreSQL 16).
+- Railway production deployment 2fb43112-33bd-4670-bfbe-e563766972b9 for commit 2bed14529896000c89483e2f365935b83e185f97: SUCCESS. App and PostgreSQL Online; one running app replica, no active warnings/criticals.
+- Limitations: analysis is a deterministic quantitative indicator/confluence engine, not a trained ML model. Backtesting currently does not yet model a separately configurable slippage/spread model or intrabar execution ambiguity. Backtesting and grid reposition remain Paper-only.
+- TradingView integration currently uses Lightweight Charts with Bitget OHLCV and app-owned order/level overlays. Full TradingView Advanced Charts / Trading Platform licensing is not available for personal projects; official Trading Platform is broker-licensed. No claim of full TradingView.com parity.
