@@ -174,12 +174,16 @@ def update_risk(payload: RiskUpdate, db=Depends(get_db)):
     return {"ok": True, "loss": str(payload.loss), "daily": str(payload.daily), "exposure": str(payload.exposure)}
 
 @router.get("/api/grids/{grid_id}/chart", dependencies=[Depends(auth)])
-def chart(grid_id: int, db=Depends(get_db), public=Depends(get_public)):
+def chart(grid_id: int, timeframe: str = "15m", db=Depends(get_db), public=Depends(get_public)):
     grid = db.get(Grid, grid_id)
     if not grid:
         raise HTTPException(404)
+    if timeframe not in {"1m", "5m", "15m", "1h", "4h", "1d"}:
+        raise HTTPException(422, "unsupported timeframe")
     try:
-        return [c[2] for c in public.candles(grid.symbol)]
+        candles = public.ohlcv(grid.symbol, timeframe=timeframe, limit=240)
+        return {"symbol": grid.symbol, "timeframe": timeframe,
+                "candles": candles, "current_price": str(public.price(grid.symbol))}
     except Exception as exc:
         raise HTTPException(502, "market data unavailable") from exc
 
