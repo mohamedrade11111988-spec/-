@@ -58,11 +58,11 @@ def handle(text, state, db, public, key) -> str:
         except Exception:
             return "تعذر جلب بيانات السوق أو إكمال الاختبار."
         regime = "هبوط قوي — نتيجة الاختبار تحذيرية" if result["regime"] == "downtrend" else result["regime"]
-        return (f"🧪 النتيجة الورقية التاريخية لـ {symbol}\\n"
-                f"النظام: {regime}\\n"
-                f"الدورات: {result['cycles']} | مستويات: {result['levels']}\\n"
-                f"الربح/الخسارة: {result['profit']:+.4f} USDT ({result['profit_pct']:+.2f}%)\\n"
-                f"أقصى تراجع: {result['drawdown_pct']:.2f}% | إيقاف حماية: {'نعم' if result['stopped'] else 'لا'}\\n"
+        return (f"🧪 النتيجة الورقية التاريخية لـ {symbol}\n"
+                f"النظام: {regime}\n"
+                f"الدورات: {result['cycles']} | مستويات: {result['levels']}\n"
+                f"الربح/الخسارة: {result['profit']:+.4f} USDT ({result['profit_pct']:+.2f}%)\n"
+                f"أقصى تراجع: {result['drawdown_pct']:.2f}% | إيقاف حماية: {'نعم' if result['stopped'] else 'لا'}\n"
                 "النتيجة تاريخية افتراضية وليست ضماناً للأداء المستقبلي.")
 
     if text.startswith("تعديل "):
