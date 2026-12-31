@@ -32,6 +32,9 @@ def run_grid(db, grid, public):
     paper.restore(db.scalars(select(Order).where(Order.grid_id == grid.id)).all())
     # Apply queued edits by creating a successor grid with free capital only.
     edit = take(db, f"edit:{grid.id}")
+    if edit and grid.status != "active":
+        log.warning("discarding queued edit for non-active grid %s", grid.id)
+        edit = ""
     if edit:
         try:
             lower_s, upper_s, levels_s = edit.split("|")
@@ -41,6 +44,7 @@ def run_grid(db, grid, public):
             cancel_buys(db, grid, paper)
             paper.tick(price)  # preserve SELL fills while retiring the old grid
             sync(db, grid, paper, market, price)
+            cancel_buys(db, grid, paper)
             free = grid.capital - locked_capital(db, grid)
             plan = plan_grid(free, lower, upper, levels, market)
             successor = Grid(symbol=grid.symbol, mode=grid.mode, capital=free,
@@ -65,6 +69,7 @@ def run_grid(db, grid, public):
         cancel_buys(db, grid, paper)
         paper.tick(price)  # existing SELL orders remain executable after stop/end
         sync(db, grid, paper, market, price)
+        cancel_buys(db, grid, paper)
         return
     paper.tick(price)
     query = select(Order).where(Order.grid_id == grid.id, Order.status == "filled")
