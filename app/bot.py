@@ -28,6 +28,31 @@ def markup(rows=None):
     ]}
 
 
+def _menu_action(action, db, public, state, key):
+    back = [[("⬅️ القائمة الرئيسية", "m:home")]]
+    if action == "home":
+        return "لوحة التحكم الرئيسية\\nاختر العملية المطلوبة:", MAIN_MENU
+    if action in ("grids", "manage"):
+        reply, rows = panel.grid_list(db)
+        return reply, rows + back
+    if action == "risk":
+        reply, rows = panel.risk_menu(db)
+        return reply, rows + back
+    if action == "summary":
+        return panel.summary(db, public), back
+    commands = {
+        "add": "➕ شبكة ورقية",
+        "group": "🧺 مجموعة شبكات",
+        "keys": "🔑 مفاتيح Bitget",
+        "stop": "🛑 إيقاف الكل",
+        "log": "📜 السجل",
+    }
+    if action not in commands:
+        return "الاختيار غير معروف.", MAIN_MENU
+    reply = handle(commands[action], state, db, public, key)
+    return reply, MAIN_MENU if action == "stop" else back
+
+
 def main(stop_event: threading.Event | None = None):
     logging.basicConfig(level=logging.INFO)
     stop_event = stop_event or threading.Event()
@@ -58,49 +83,31 @@ def main(stop_event: threading.Event | None = None):
                            allowed_updates=["message", "callback_query"])
             for update in updates:
                 offset = update["update_id"] + 1
-
                 query = update.get("callback_query")
                 if query:
                     msg = query.get("message") or {}
                     chat = msg.get("chat", {})
                     actor = query.get("from", {})
-                    if str(chat.get("id")) != owner or chat.get("type") != "private" or str(actor.get("id")) != owner:
-                        call("answerCallbackQuery", callback_query_id=query["id"],
-                             text="غير مصرح.")
+                    if (str(chat.get("id")) != owner or chat.get("type") != "private"
+                            or str(actor.get("id")) != owner):
+                        call("answerCallbackQuery", callback_query_id=query["id"], text="غير مصرح.")
                         continue
                     call("answerCallbackQuery", callback_query_id=query["id"])
                     data = query.get("data", "")
                     try:
                         with session() as db:
                             if data.startswith("m:"):
-                                action = data[2:]
-                                elif action in ("grids", "manage"):
-                                    reply, rows = panel.grid_list(db)
-                                elif action == "risk":
-                                    reply, rows = panel.risk_menu(db)
-                                elif action == "summary":
-                                    reply, rows = panel.summary(db, public), [[("⬅️ القائمة الرئيسية", "m:home")]]
-                                else:
-                                    command_map = {
-                                        "add": "➕ شبكة ورقية",
-                                        "group": "🧺 مجموعة شبكات",
-                                        "keys": "🔑 مفاتيح Bitget",
-                                        "stop": "🛑 إيقاف الكل",
-                                        "log": "📜 السجل",
-                                    }
-                                    reply = handle(command_map[action], state, db, public, key)
-                                    rows = MAIN_MENU if action == "stop" else [[("⬅️ القائمة الرئيسية", "m:home")]]
-                                if action == "home":
-                                    reply, rows = "لوحة التحكم الرئيسية\nاختر العملية المطلوبة:", MAIN_MENU
+                                reply, rows = _menu_action(data[2:], db, public, state, key)
                             else:
                                 reply, rows = panel.press(data, db, public)
-                        call("editMessageText", chat_id=owner,
-                             message_id=msg["message_id"], text=reply,
-                             reply_markup=markup(rows))
+                                if not rows:
+                                    rows = [[("⬅️ القائمة الرئيسية", "m:home")]]
+                        call("editMessageText", chat_id=owner, message_id=msg["message_id"],
+                             text=reply, reply_markup=markup(rows))
                     except Exception as exc:
                         log.error("Telegram callback failed (%s)", type(exc).__name__)
                         call("sendMessage", chat_id=owner,
-                             text="حدث خطأ أثناء تنفيذ الطلب. راجع السجل وحاول مرة أخرى.",
+                             text="حدث خطأ أثناء تنفيذ الطلب. راجع سجل التشغيل.",
                              reply_markup=markup())
                     continue
 
@@ -112,7 +119,7 @@ def main(stop_event: threading.Event | None = None):
                 if message_text.startswith("/start"):
                     state.clear()
                     call("sendMessage", chat_id=owner,
-                         text="مرحباً بك في لوحة Smart Grid\nالتداول الحالي ورقي فقط. اختر من لوحة التحكم:",
+                         text="مرحباً بك في لوحة Smart Grid\\nالتداول الحالي ورقي فقط. اختر العملية:",
                          reply_markup=markup())
                     continue
                 if not message_text:
@@ -126,8 +133,8 @@ def main(stop_event: threading.Event | None = None):
                         log.warning("Could not delete credential message (%s)", type(exc).__name__)
                 with session() as db:
                     reply = handle(message_text, state, db, public, key)
-                call("sendMessage", chat_id=owner, text=reply, reply_markup=markup(
-                    [[("⬅️ القائمة الرئيسية", "m:home")]]))
+                call("sendMessage", chat_id=owner, text=reply,
+                     reply_markup=markup([[("⬅️ القائمة الرئيسية", "m:home")]]))
         except Exception as exc:
             log.error("Telegram polling iteration failed (%s)", type(exc).__name__)
             stop_event.wait(5)
