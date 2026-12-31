@@ -50,7 +50,16 @@ def summary(db, grid) -> dict:
         "upper": float(grid.upper), "profit": float(profit),
         "buys": sum(o.side == "buy" for o in open_orders),
         "sells": sum(o.side == "sell" for o in open_orders),
-        "orders": [{"side": o.side, "price": float(o.price)} for o in open_orders],
+        "orders": [{"id": o.id, "level": o.level, "side": o.side,
+                    "price": float(o.price), "qty": float(o.qty),
+                    "filled": float(o.filled), "status": o.status}
+                   for o in orders[-80:]],
+        "levels": [{"level": x.level, "buy_price": float(x.buy_price),
+                    "sell_price": float(x.sell_price), "buy_qty": float(x.buy_qty),
+                    "sell_qty": float(x.sell_qty)}
+                   for x in sorted(levels.values(), key=lambda item: item.level)],
+        "level_count": len(levels),
+        "open_orders": len(open_orders),
     }
 
 
