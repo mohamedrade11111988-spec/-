@@ -1,10 +1,13 @@
+from contextlib import nullcontext
 from datetime import datetime
 from decimal import Decimal as D
 
+import httpx
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app import bot
 from app.db.models import Base, Credential, Grid
 from app.exchange.paper import PaperExchange
 from app.execution.engine import sync
@@ -79,3 +82,30 @@ def test_daily_report_sent_once():
     assert send_daily(db, Public(), now, sent.append)
     assert not send_daily(db, Public(), now, sent.append)
     assert len(sent) == 1
+
+
+def test_failed_command_still_gets_a_reply(monkeypatch):
+    def boom(*args):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(bot, "handle", boom)
+    monkeypatch.setattr(bot, "session", lambda: nullcontext())
+    state = {"plan": [1]}
+
+    assert bot.answer({"text": "نعم"}, state, None, None, "1") == bot.FAILED
+    assert state == {}
+
+
+def test_send_retries_a_failed_connection(monkeypatch):
+    attempts = []
+
+    def flaky(method, **params):
+        attempts.append(method)
+        if len(attempts) == 1:
+            raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(bot, "call", flaky)
+    monkeypatch.setattr(bot.time, "sleep", lambda _: None)
+    bot.send(chat_id="1", text="x")
+
+    assert attempts == ["sendMessage", "sendMessage"]
