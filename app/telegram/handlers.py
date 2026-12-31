@@ -6,9 +6,12 @@ from sqlalchemy import select
 from app.core.crypto import encrypt
 from app.db.events import recent
 from app.db.models import Credential, Grid, Order, Rebalance
+from app.db.settings import put
 from app.execution.control import kill
 from app.execution.engine import start
 from app.strategy.analysis import suggest
+from app.strategy.backtest import backtest
+from app.telegram.panel import summary
 from app.strategy.grid import plan_grid
 from app.telegram.group import BUTTON, handle_group
 
@@ -36,6 +39,49 @@ def handle(text, state, db, public, key) -> str:
     text = text.strip()
     if text in ("إلغاء", "/cancel", "/start", *MENU):
         state.clear()
+    if text == "🏠 الملخص":
+        return summary(db, public)
+
+    if text.startswith("اختبار "):
+        parts = text.split()
+        if len(parts) != 3:
+            return "الصيغة: اختبار BTC 370"
+        try:
+            symbol = parts[1].upper().replace("/", "").removesuffix("USDT") + "/USDT"
+            capital = Decimal(parts[2])
+            if not capital.is_finite() or capital <= 0:
+                raise InvalidOperation
+            candles = public.candles(symbol, "1h", 800)
+            result = backtest(candles, capital, public.market(symbol))
+        except (InvalidOperation, ValueError) as exc:
+            return f"تعذر الاختبار: {str(exc) or 'تحقق من الرمز ورأس المال والبيانات'}"
+        except Exception:
+            return "تعذر جلب بيانات السوق أو إكمال الاختبار."
+        regime = "هبوط قوي — نتيجة الاختبار تحذيرية" if result["regime"] == "downtrend" else result["regime"]
+        return (f"🧪 النتيجة الورقية التاريخية لـ {symbol}\\n"
+                f"النظام: {regime}\\n"
+                f"الدورات: {result['cycles']} | مستويات: {result['levels']}\\n"
+                f"الربح/الخسارة: {result['profit']:+.4f} USDT ({result['profit_pct']:+.2f}%)\\n"
+                f"أقصى تراجع: {result['drawdown_pct']:.2f}% | إيقاف حماية: {'نعم' if result['stopped'] else 'لا'}\\n"
+                "النتيجة تاريخية افتراضية وليست ضماناً للأداء المستقبلي.")
+
+    if text.startswith("تعديل "):
+        parts = text.split()
+        if len(parts) != 5 or not parts[1].isdigit():
+            return "الصيغة: تعديل رقم_الشبكة الحد_الأدنى الحد_الأعلى عدد_المستويات"
+        grid = db.get(Grid, int(parts[1]))
+        if grid is None or grid.status != "active":
+            return "لا يمكن تعديل شبكة غير موجودة أو غير نشطة."
+        try:
+            lower, upper = Decimal(parts[2]), Decimal(parts[3])
+            levels = int(parts[4])
+            plan_grid(grid.capital, lower, upper, levels, public.market(grid.symbol))
+        except Exception:
+            return "لا يمكن تطبيق النطاق أو عدد المستويات بهذه السيولة ودقة السوق."
+        put(db, f"edit:{grid.id}", f"{lower}|{upper}|{levels}")
+        return (f"سيُطبق التعديل على الشبكة #{grid.id} في دورة العامل التالية. "
+                "سيتم إلغاء أوامر الشراء فقط والإبقاء على أوامر البيع والمخزون.")
+
     reply = handle_group(text, state, db, public)
     if reply is not None:
         return reply
