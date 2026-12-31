@@ -20,9 +20,48 @@ BACK = [("⬅️ رجوع", "list")]
 
 def grid_list(db):
     grids = db.scalars(select(Grid).where(Grid.status != "draft").order_by(Grid.id)).all()
-    rows = [[(f"{STATUS.get(g.status, g.status).split()[0]} #{g.id} {g.symbol}", f"g:{g.id}")]
+    active = sum(g.status == "active" for g in grids)
+    retiring = sum(g.status == "retiring" for g in grids)
+    stopped = sum(g.status == "stopped" for g in grids)
+    rows = [[(f"{STATUS.get(g.status, g.status).split()[0]}  #{g.id}  {g.symbol}", f"g:{g.id}")]
             for g in grids]
-    return ("اختر شبكة:" if rows else "لا توجد شبكات."), rows
+    header = (f"📡 مركز الشبكات  ·  {len(grids)} شبكة\n"
+              f"🟢 نشطة: {active}   ⚪ بيع فقط: {retiring}   🔴 متوقفة: {stopped}\n"
+              "━━━━━━━━━━━━━━━━━━\nاختر شبكة لعرض التفاصيل والتحكم:")
+    return (header if rows else "📡 مركز الشبكات\nلا توجد شبكات حالياً. أنشئ شبكة ورقية من القائمة الرئيسية."), rows
+
+
+def home(db, public):
+    try:
+        rows = performance(db, public.price)
+    except Exception:
+        return ("🤖  GRID CONTROL  |  AI SMART GRID\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "🟢 وضع التشغيل: Paper Trading\n"
+                "🔒 السوق: Bitget Spot فقط\n"
+                "⚠️ تعذر تحديث الأسعار حالياً. أعد المحاولة بعد قليل.")
+    active = [r for r in rows if r["grid"].status == "active"]
+    realized = sum(r["realized"] for r in rows)
+    floating = sum(r["floating"] for r in rows)
+    orders = sum(len(r["open"]) for r in rows)
+    capital = sum(r["grid"].capital for r in active)
+    daily = get(db, "daily", "5")
+    loss = get(db, "loss", "10")
+    exposure = get(db, "exposure", "1000")
+    return ("🤖  GRID CONTROL  |  AI SMART GRID\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "🟢 النظام: يعمل   ·   🧪 Paper Trading\n"
+            "🔐 Bitget Spot فقط  ·  بدون رافعة\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"💰 رأس المال النشط: {capital:.2f} USDT\n"
+            f"📊 الشبكات النشطة: {len(active)} / {len(rows)}\n"
+            f"📈 الربح المحقق: {realized:+.3f} USDT\n"
+            f"〰️ الربح العائم: {floating:+.3f} USDT\n"
+            f"🧾 الأوامر المفتوحة: {orders}\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"🛡 المخاطر: خسارة الشبكة {loss}%  ·  يومي {daily}%\n"
+            f"📦 أقصى تعرض: {exposure} USDT\n"
+            "اختر قسماً من الأزرار للتحكم.")
 
 
 def view(db, public, grid_id: int):
@@ -71,9 +110,12 @@ def risk_menu(db):
     daily = get(db, "daily", "5")
     rows.append([(("✅ " if v == daily else "") + f"يومي {v}%", f"daily:{v}")
                  for v in CHOICES["daily"]])
-    return (f"⚙️ إدارة المخاطر\nحد الخسارة لكل شبكة: {loss}%\n"
-            f"حد الخسارة اليومي للمحفظة: {daily}%\n"
-            f"أقصى تعرض إجمالي: {exposure} USDT"), rows
+    return (f"🛡 مركز إدارة المخاطر\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"🔻 حد خسارة الشبكة: {loss}%\n"
+            f"📉 حد الخسارة اليومي: {daily}%\n"
+            f"📦 أقصى تعرض إجمالي: {exposure} USDT\n"
+            "اختر القيمة لتطبيقها فوراً على المحرك الورقي."), rows
 
 
 def summary(db, public) -> str:
