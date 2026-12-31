@@ -13,7 +13,7 @@ from app.db.events import log as log_event
 from app.db.settings import take
 from app.exchange.bitget import BitgetSpot
 from app.exchange.paper import PaperExchange
-from app.execution.engine import sync
+from app.execution.engine import start, sync
 from app.execution.loss import check_loss
 from app.execution.rebalance import due as rebalance_due
 from app.execution.rebalance import rebalance, cancel_buys, locked_capital
