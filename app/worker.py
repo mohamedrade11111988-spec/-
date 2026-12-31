@@ -10,11 +10,12 @@ from app.db.models import Grid, Order, Rebalance
 from app.db.session import session
 from app.db.locks import process_lock
 from app.db.events import log as log_event
-from app.db.settings import take
+from app.db.settings import get, take
 from app.exchange.bitget import BitgetSpot
 from app.exchange.paper import PaperExchange
 from app.execution.engine import start, sync
 from app.execution.loss import check_loss
+from app.execution.daily_loss import check_daily
 from app.execution.rebalance import due as rebalance_due
 from app.execution.rebalance import rebalance, cancel_buys, locked_capital
 from app.execution.risk import Limits
@@ -69,7 +70,7 @@ def run_grid(db, grid, public):
     query = select(Order).where(Order.grid_id == grid.id, Order.status == "filled")
     before = {o.id for o in db.scalars(query)}
     for _ in range(2):  # record fills, then send follow-ups
-        sync(db, grid, paper, market, price, Limits())
+        sync(db, grid, paper, market, price, Limits(max_exposure=Decimal(get(db, 'exposure', '1000'))))
     for o in db.scalars(query):
         if o.id not in before:
             side = "شراء" if o.side == "buy" else "بيع"
@@ -87,8 +88,21 @@ def run_grid(db, grid, public):
             notify(f"⚠️ #{grid.id}: أُلغي الشراء ولم تُنشأ شبكة بديلة، راجعها")
 
 
+
+def enforce_daily_loss(db, public, today: str) -> int:
+    """Apply the portfolio daily loss limit and immediately retire active paper grids."""
+    stopped = check_daily(db, public.price, today)
+    if stopped:
+        retiring = db.scalars(select(Grid).where(
+            Grid.status == "retiring", Grid.mode == "paper")).all()
+        for grid in retiring:
+            run_grid(db, grid, public)
+        notify(f"🛑 تم تفعيل حد الخسارة اليومي وإيقاف الشراء في {stopped} شبكة. أوامر البيع باقية.")
+    return stopped
+
 def _run_worker(lock_connection):
     public, failures = BitgetSpot(), {}
+    last_daily_check = 0.0
     with session() as db:
         while True:
             # Stopped grids are still tracked so that resting orders can fill.
@@ -106,6 +120,12 @@ def _run_worker(lock_connection):
                         db.commit()
                         notify(f"⚠️ عُلقت الشبكة #{grid.id} بعد أخطاء متكررة")
             db.commit()
+            if time.monotonic() - last_daily_check >= 30:
+                try:
+                    enforce_daily_loss(db, public, datetime.now(UTC).date().isoformat())
+                except Exception as exc:
+                    log.warning("daily portfolio risk check failed (%s)", type(exc).__name__)
+                last_daily_check = time.monotonic()
             try:
                 lock_connection.execute(text("SELECT 1"))
             except Exception:
