@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.db.events import log
 from app.db.settings import get, put
-from app.db.models import Grid, Rebalance
+from app.db.models import Grid, GridLevel, Order, Rebalance
 from app.execution.control import kill
 from app.performance import performance
 
@@ -73,12 +73,23 @@ def view(db, public, grid_id: int):
         return "الشبكة غير موجودة.", [BACK]
     g = row["grid"]
     buys = sum(o.side == "buy" for o in row["open"])
-    text = (f"#{g.id} {g.symbol} | {STATUS.get(g.status, g.status)}\n"
-            f"السعر: {row['price']:f}\nالنطاق: {g.lower:.6g} - {g.upper:.6g}\n"
-            f"رأس المال: {g.capital:.2f} USDT\n"
-            f"محقق: {row['realized']:+.3f} | عائم: {row['floating']:+.3f}\n"
-            f"شراء مفتوح: {buys} | بيع مفتوح: {len(row['open']) - buys}\n"
-            f"دورات مكتملة: {row['cycles']}")
+    levels = db.scalars(select(GridLevel).where(GridLevel.grid_id == g.id).order_by(GridLevel.level)).all()
+    orders = db.scalars(select(Order).where(Order.grid_id == g.id, Order.status == "open").order_by(Order.level)).all()
+    level_lines = "\\n".join(
+        f"L{x.level}: شراء {x.buy_price:.6g} / بيع {x.sell_price:.6g}" for x in levels[:12]
+    ) or "لا توجد مستويات مسجلة"
+    order_lines = "\\n".join(
+        f"#{o.id} {('شراء' if o.side == 'buy' else 'بيع')} {o.price:.6g} × {o.qty:.6g}"
+        for o in orders[:12]
+    ) or "لا توجد أوامر مفتوحة"
+    text = (f"📡 الشبكة #{g.id} · {g.symbol} · {STATUS.get(g.status, g.status)}\\n"
+            f"💹 السعر الحالي: {row['price']:f}\\nالنطاق: {g.lower:.6g} — {g.upper:.6g}\\n"
+            f"💰 رأس المال: {g.capital:.2f} USDT\\n"
+            f"📈 محقق: {row['realized']:+.3f} | عائم: {row['floating']:+.3f}\\n"
+            f"🧾 شراء مفتوح: {buys} | بيع مفتوح: {len(row['open']) - buys}\\n"
+            f"🔁 دورات مكتملة: {row['cycles']}\\n\\n"
+            f"📐 مستويات الشبكة ({len(levels)}):\\n{level_lines}\\n\\n"
+            f"📋 الأوامر المفتوحة ({len(orders)}):\\n{order_lines}")
     actions = [("🔄 تحديث", f"g:{g.id}")]
     if g.status in ("active", "paused"):
         actions.append(("⏸ إيقاف", f"stop:{g.id}"))
