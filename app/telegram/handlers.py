@@ -75,6 +75,11 @@ def handle(text, state, db, public, key) -> str:
         try:
             lower, upper = Decimal(parts[2]), Decimal(parts[3])
             levels = int(parts[4])
+            if not lower.is_finite() or not upper.is_finite():
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            return "الصيغة: تعديل رقم_الشبكة الحد_الأدنى الحد_الأعلى عدد_المستويات"
+        try:
             plan_grid(grid.capital, lower, upper, levels, public.market(grid.symbol))
         except Exception:
             return "لا يمكن تطبيق النطاق أو عدد المستويات بهذه السيولة ودقة السوق."
