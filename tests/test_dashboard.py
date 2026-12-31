@@ -52,4 +52,8 @@ def test_auth_list_and_stop(monkeypatch):
     assert rejected.status_code == 409
     wallet = client.get("/api/paper-wallet", headers=headers).json()
     assert wallet["balance"] == "2000" and len(wallet["transactions"]) == 2
+    prefs = client.post("/api/preferences", headers=headers,
+                        json={"fee_percent": "0.15", "refresh_seconds": 30})
+    assert prefs.status_code == 200
+    assert client.get("/api/preferences", headers=headers).json()["fee_percent"] == "0.15"
     app.dependency_overrides.clear()
