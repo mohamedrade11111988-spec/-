@@ -3,17 +3,21 @@ import logging
 import time
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
-from app.db.models import Grid, Order
+from app.db.models import Grid, Order, Rebalance
 from app.db.session import session
+from app.db.locks import process_lock
+from app.db.events import log
+from app.db.settings import take
 from app.exchange.bitget import BitgetSpot
 from app.exchange.paper import PaperExchange
 from app.execution.engine import sync
 from app.execution.loss import check_loss
 from app.execution.rebalance import due as rebalance_due
-from app.execution.rebalance import rebalance
+from app.execution.rebalance import rebalance, cancel_buys, locked_capital
 from app.execution.risk import Limits
+from app.strategy.grid import plan_grid
 from app.telegram.api import notify
 
 log = logging.getLogger("worker")
@@ -24,6 +28,40 @@ def run_grid(db, grid, public):
     market, price = public.market(grid.symbol), public.price(grid.symbol)
     paper = PaperExchange(grid.capital, market.fee_rate)
     paper.restore(db.scalars(select(Order).where(Order.grid_id == grid.id)).all())
+    # Apply queued edits by creating a successor grid with free capital only.
+    edit = take(db, f"edit:{grid.id}")
+    if edit:
+        try:
+            lower_s, upper_s, levels_s = edit.split("|")
+            lower, upper, levels = Decimal(lower_s), Decimal(upper_s), int(levels_s)
+            grid.status = "retiring"
+            db.commit()
+            cancel_buys(db, grid, paper)
+            sync(db, grid, paper, market, price)
+            free = grid.capital - locked_capital(db, grid)
+            plan = plan_grid(free, lower, upper, levels, market)
+            successor = Grid(symbol=grid.symbol, mode=grid.mode, capital=free,
+                             lower=lower, upper=upper, portfolio=grid.portfolio)
+            db.add(successor)
+            db.flush()
+            now = datetime.now(UTC).replace(tzinfo=None)
+            db.add(Rebalance(symbol=grid.symbol, old_id=grid.id, new_id=successor.id,
+                             created_at=now, reason=f"manual grid edit from #{grid.id}"))
+            log(db, grid.id, "تعديل الشبكة", f"إنشاء شبكة بديلة #{successor.id}")
+            start(db, successor, plan, price)
+            notify(f"تم تطبيق التعديل بإنشاء الشبكة الورقية #{successor.id}.")
+        except Exception as exc:
+            db.rollback()
+            log.error("grid %s edit failed (%s); old grid remains sell-only", grid.id,
+                      type(exc).__name__)
+            notify(f"تعذر تطبيق تعديل الشبكة #{grid.id}. بقيت الشبكة القديمة بوضع بيع فقط.")
+        return
+
+    # A retiring grid cancels BUY orders only and preserves all SELL inventory orders.
+    if grid.status == "retiring":
+        cancel_buys(db, grid, paper)
+        sync(db, grid, paper, market, price)
+        return
     paper.tick(price)
     query = select(Order).where(Order.grid_id == grid.id, Order.status == "filled")
     before = {o.id for o in db.scalars(query)}
@@ -46,8 +84,7 @@ def run_grid(db, grid, public):
             notify(f"⚠️ #{grid.id}: أُلغي الشراء ولم تُنشأ شبكة بديلة، راجعها")
 
 
-def main():
-    logging.basicConfig(level=logging.INFO)
+def _run_worker(lock_connection):
     public, failures = BitgetSpot(), {}
     with session() as db:
         while True:
@@ -66,7 +103,24 @@ def main():
                         db.commit()
                         notify(f"⚠️ عُلقت الشبكة #{grid.id} بعد أخطاء متكررة")
             db.commit()
+            try:
+                lock_connection.execute(text("SELECT 1"))
+            except Exception:
+                log.error("Worker singleton lock connection was lost; stopping this worker")
+                return
             time.sleep(10)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+    try:
+        with process_lock("paper-trading-worker") as lock_connection:
+            if lock_connection is None:
+                return
+            _run_worker(lock_connection)
+    except Exception as exc:
+        log.error("Worker could not acquire/maintain its singleton lock (%s)",
+                  type(exc).__name__)
 
 
 if __name__ == "__main__":
