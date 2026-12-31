@@ -123,3 +123,12 @@
 - حساب حد الخسارة اليومي مبني حالياً على نموذج الأداء الورقي الذي يفترض رسوماً 0.1% لكل جانب؛ لا يزال يلزم ربط رسوم Bitget الفعلية والانزلاق السعري قبل أي تقييم مالي أدق.
 - ملاحظة إعداد Railway: وصف الخدمة الحالي يعرض `builder=RAILPACK` بينما `railway.json` في المستودع يصرح بـ `DOCKERFILE`. التشغيل الحالي ناجح وسجلاته تؤكد بدء العمليات الثلاث، لكن يجب توحيد إعداد الـ builder/طريقة بدء الحاوية في مراجعة تشغيلية منفصلة.
 - وضع التداول لا يزال **Paper Trading فقط**؛ لا أوامر حقيقية، ولا Futures أو Margin أو Leverage أو Short، ولا سحب.
+
+
+## Dashboard control parity update (2026-12-31)
+- Expanded the authenticated dashboard API with Paper Spot grid creation, per-grid stop/resume/retire, edit range/levels, forced rebalance request, and risk-limit read/update endpoints.
+- Dashboard UI now exposes grid action controls, manual Paper grid creation, and risk settings; existing grid detail tables show levels and order states.
+- Safety behavior preserved: stop does not cancel orders or sell assets; retire stops new buys while preserving sell orders/inventory; no Live trading or withdrawals.
+- Added dashboard API regression assertions for resume, retire, and risk settings. CI: 43 passed, 3 warnings (run 52940608279).
+- Railway deployment `bc473c61-e521-4e68-b0e3-ad54dedac01f` for commit `ea9a8a5e71320e689aa6729f218ae6256ea6166a` is SUCCESS; app and PostgreSQL Online, one running replica each, no active warnings/criticals.
+- Remaining dashboard parity work: multi-coin portfolio creation/management, backtesting UI, secure credential-management UI, and full browser/mobile interaction verification. Do not describe these as implemented yet.
