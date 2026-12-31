@@ -40,6 +40,10 @@ class WalletChange(BaseModel):
     amount: Decimal = Field(gt=0, le=1000000000)
     note: str = Field(default="إضافة رصيد تجريبي", max_length=160)
 
+class DisplayPreferences(BaseModel):
+    fee_percent: Decimal = Field(ge=0, le=2)
+    refresh_seconds: int = Field(ge=10, le=60)
+
 def auth(authorization: str = Header("")):
     token = get_settings().dashboard_token
     if not token:
@@ -58,7 +62,8 @@ def get_public():
 def summary(db, grid) -> dict:
     levels = {x.level: x for x in db.scalars(select(GridLevel).where(GridLevel.grid_id == grid.id))}
     orders = db.scalars(select(Order).where(Order.grid_id == grid.id)).all()
-    profit = sum((o.filled * o.price * (1 - FEE) - levels[o.level].buy_price * levels[o.level].buy_qty
+    fee_rate = Decimal(get(db, "fee_percent", "0.1")) / Decimal("100")
+    profit = sum((o.filled * o.price * (1 - fee_rate) - levels[o.level].buy_price * levels[o.level].buy_qty
                   for o in orders if o.side == "sell" and o.status == "filled" and o.level in levels), Decimal(0))
     open_orders = [o for o in orders if o.status in ("open", "pending")]
     return {
@@ -185,6 +190,21 @@ def events(db=Depends(get_db)):
 def wallet_balance(db) -> Decimal:
     row = db.get(Setting, "paper_wallet")
     return Decimal(row.value) if row else Decimal("0")
+
+
+@router.get("/api/preferences", dependencies=[Depends(auth)])
+def display_preferences(db=Depends(get_db)):
+    return {"fee_percent": get(db, "fee_percent", "0.1"),
+            "refresh_seconds": int(get(db, "refresh_seconds", "20")),
+            "theme": "light"}
+
+
+@router.post("/api/preferences", dependencies=[Depends(auth)])
+def update_display_preferences(payload: DisplayPreferences, db=Depends(get_db)):
+    put(db, "fee_percent", str(payload.fee_percent))
+    put(db, "refresh_seconds", str(payload.refresh_seconds))
+    return {"ok": True, "fee_percent": str(payload.fee_percent),
+            "refresh_seconds": payload.refresh_seconds, "theme": "light"}
 
 
 @router.get("/api/paper-wallet", dependencies=[Depends(auth)])
