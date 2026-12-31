@@ -134,6 +134,7 @@ def rebalance_grid(grid_id: int, db=Depends(get_db)):
         raise HTTPException(409, "إعادة التموضع متاحة للشبكات النشطة فقط")
     put(db, f"force:{grid.id}", "1")
     log(db, grid.id, "طلب إعادة تمركز")
+    db.commit()
     return {"ok": True, "message": "تم تسجيل طلب إعادة التموضع للعامل"}
 
 @router.post("/api/grids/{grid_id}/edit", dependencies=[Depends(auth)])
@@ -149,6 +150,7 @@ def edit_grid(grid_id: int, payload: GridEdit, db=Depends(get_db), public=Depend
         raise HTTPException(422, "تعذر تطبيق النطاق أو عدد المستويات وفق قيود السوق") from exc
     put(db, f"edit:{grid.id}", f"{payload.lower}|{payload.upper}|{payload.levels}")
     log(db, grid.id, "طلب تعديل", f"{payload.lower} - {payload.upper} / {payload.levels}")
+    db.commit()
     return {"ok": True, "message": "سيطبق العامل التعديل في دورته التالية؛ أوامر البيع والمخزون محفوظة"}
 
 @router.get("/api/risk", dependencies=[Depends(auth)])
