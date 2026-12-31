@@ -1,22 +1,40 @@
-"""Token-protected dashboard API. Profit is an estimate that assumes a 0.1% fee."""
+"""Token-protected dashboard API. All controls are Paper Spot only."""
 import secrets
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
-
 from app.core.config import get_settings
-from app.db.events import recent
-from app.db.models import Grid, GridLevel, Order
+from app.db.events import recent, log
+from app.db.models import Grid, GridLevel, Order, Rebalance
 from app.db.session import session
+from app.db.settings import get, put
 from app.exchange.bitget import BitgetSpot
 from app.execution.control import kill
+from app.execution.engine import start
+from app.strategy.grid import plan_grid
 
 FEE = Decimal("0.001")
 router = APIRouter()
 
+class GridCreate(BaseModel):
+    symbol: str = Field(min_length=3, max_length=30)
+    capital: Decimal = Field(gt=0)
+    lower: Decimal = Field(gt=0)
+    upper: Decimal = Field(gt=0)
+    levels: int = Field(ge=2, le=100)
+
+class GridEdit(BaseModel):
+    lower: Decimal = Field(gt=0)
+    upper: Decimal = Field(gt=0)
+    levels: int = Field(ge=2, le=100)
+
+class RiskUpdate(BaseModel):
+    loss: Decimal = Field(gt=0, le=50)
+    daily: Decimal = Field(gt=0, le=50)
+    exposure: Decimal = Field(gt=0, le=10000000)
 
 def auth(authorization: str = Header("")):
     token = get_settings().dashboard_token
@@ -26,53 +44,123 @@ def auth(authorization: str = Header("")):
     if not secrets.compare_digest(authorization.encode(), expected.encode()):
         raise HTTPException(401)
 
-
 def get_db():
     with session() as db:
         yield db
 
-
 def get_public():
     return BitgetSpot()
 
-
 def summary(db, grid) -> dict:
-    levels = {x.level: x for x in db.scalars(
-        select(GridLevel).where(GridLevel.grid_id == grid.id))}
+    levels = {x.level: x for x in db.scalars(select(GridLevel).where(GridLevel.grid_id == grid.id))}
     orders = db.scalars(select(Order).where(Order.grid_id == grid.id)).all()
-    profit = sum((o.filled * o.price * (1 - FEE) - levels[o.level].buy_price
-                  * levels[o.level].buy_qty for o in orders
-                  if o.side == "sell" and o.status == "filled"), Decimal(0))
-    open_orders = [o for o in orders if o.status == "open"]
+    profit = sum((o.filled * o.price * (1 - FEE) - levels[o.level].buy_price * levels[o.level].buy_qty
+                  for o in orders if o.side == "sell" and o.status == "filled" and o.level in levels), Decimal(0))
+    open_orders = [o for o in orders if o.status in ("open", "pending")]
     return {
         "id": grid.id, "symbol": grid.symbol, "status": grid.status, "mode": grid.mode,
-        "capital": float(grid.capital), "lower": float(grid.lower),
-        "upper": float(grid.upper), "profit": float(profit),
-        "buys": sum(o.side == "buy" for o in open_orders),
+        "capital": float(grid.capital), "lower": float(grid.lower), "upper": float(grid.upper),
+        "profit": float(profit), "buys": sum(o.side == "buy" for o in open_orders),
         "sells": sum(o.side == "sell" for o in open_orders),
-        "orders": [{"id": o.id, "level": o.level, "side": o.side,
-                    "price": float(o.price), "qty": float(o.qty),
-                    "filled": float(o.filled), "status": o.status}
-                   for o in orders[-80:]],
-        "levels": [{"level": x.level, "buy_price": float(x.buy_price),
-                    "sell_price": float(x.sell_price), "buy_qty": float(x.buy_qty),
-                    "sell_qty": float(x.sell_qty)}
+        "orders": [{"id": o.id, "level": o.level, "side": o.side, "price": float(o.price),
+                    "qty": float(o.qty), "filled": float(o.filled), "status": o.status} for o in orders[-120:]],
+        "levels": [{"level": x.level, "buy_price": float(x.buy_price), "sell_price": float(x.sell_price),
+                    "buy_qty": float(x.buy_qty), "sell_qty": float(x.sell_qty)}
                    for x in sorted(levels.values(), key=lambda item: item.level)],
-        "level_count": len(levels),
-        "open_orders": len(open_orders),
+        "level_count": len(levels), "open_orders": len(open_orders), "portfolio": grid.portfolio,
     }
-
 
 @router.get("/")
 def page():
     return FileResponse(Path(__file__).with_name("index.html"))
 
-
 @router.get("/api/grids", dependencies=[Depends(auth)])
 def grids(db=Depends(get_db)):
-    query = select(Grid).where(Grid.status != "draft").order_by(Grid.id)
-    return [summary(db, g) for g in db.scalars(query)]
+    return [summary(db, g) for g in db.scalars(select(Grid).where(Grid.status != "draft").order_by(Grid.id))]
 
+@router.post("/api/grids", dependencies=[Depends(auth)])
+def create_grid(payload: GridCreate, db=Depends(get_db), public=Depends(get_public)):
+    symbol = payload.symbol.upper().replace("/", "").removesuffix("USDT") + "/USDT"
+    if payload.lower >= payload.upper:
+        raise HTTPException(422, "الحد الأعلى يجب أن يكون أكبر من الأدنى")
+    try:
+        plan = plan_grid(payload.capital, payload.lower, payload.upper, payload.levels, public.market(symbol))
+        price = public.price(symbol)
+    except (ValueError, InvalidOperation) as exc:
+        raise HTTPException(422, str(exc) or "إعدادات الشبكة غير صالحة") from exc
+    except Exception as exc:
+        raise HTTPException(502, "تعذر التحقق من السوق والأسعار") from exc
+    grid = Grid(symbol=symbol, capital=payload.capital, lower=payload.lower, upper=payload.upper,
+                mode="paper", status="draft", portfolio=None)
+    db.add(grid)
+    db.flush()
+    start(db, grid, plan, price)
+    return {"ok": True, "grid_id": grid.id, "symbol": symbol, "status": grid.status}
+
+@router.post("/api/grids/{grid_id}/stop", dependencies=[Depends(auth)])
+def stop_grid(grid_id: int, db=Depends(get_db)):
+    if not db.get(Grid, grid_id):
+        raise HTTPException(404, "الشبكة غير موجودة")
+    kill(db, grid_id=grid_id)
+    return {"ok": True, "status": "stopped"}
+
+@router.post("/api/grids/{grid_id}/resume", dependencies=[Depends(auth)])
+def resume_grid(grid_id: int, db=Depends(get_db)):
+    grid = db.get(Grid, grid_id)
+    if not grid:
+        raise HTTPException(404, "الشبكة غير موجودة")
+    if grid.status not in ("stopped", "paused"):
+        raise HTTPException(409, "لا يمكن استئناف الشبكة من حالتها الحالية")
+    old = db.scalars(select(Rebalance).where(Rebalance.old_id == grid.id)).first()
+    grid.status = "retiring" if old else "active"
+    log(db, grid.id, "تشغيل")
+    db.commit()
+    return {"ok": True, "status": grid.status}
+
+@router.post("/api/grids/{grid_id}/retire", dependencies=[Depends(auth)])
+def retire_grid(grid_id: int, db=Depends(get_db)):
+    grid = db.get(Grid, grid_id)
+    if not grid or grid.status == "draft":
+        raise HTTPException(404, "الشبكة غير موجودة أو غير مفعلة")
+    grid.status = "retiring"
+    log(db, grid.id, "إنهاء", "بيع فقط؛ لا تصفية تلقائية")
+    db.commit()
+    return {"ok": True, "status": "retiring", "message": "إلغاء أوامر الشراء مع إبقاء أوامر البيع والمخزون"}
+
+@router.post("/api/grids/{grid_id}/rebalance", dependencies=[Depends(auth)])
+def rebalance_grid(grid_id: int, db=Depends(get_db)):
+    grid = db.get(Grid, grid_id)
+    if not grid or grid.status != "active":
+        raise HTTPException(409, "إعادة التموضع متاحة للشبكات النشطة فقط")
+    put(db, f"force:{grid.id}", "1")
+    log(db, grid.id, "طلب إعادة تمركز")
+    return {"ok": True, "message": "تم تسجيل طلب إعادة التموضع للعامل"}
+
+@router.post("/api/grids/{grid_id}/edit", dependencies=[Depends(auth)])
+def edit_grid(grid_id: int, payload: GridEdit, db=Depends(get_db), public=Depends(get_public)):
+    grid = db.get(Grid, grid_id)
+    if not grid or grid.status != "active":
+        raise HTTPException(409, "تعديل الشبكة متاح للشبكات النشطة فقط")
+    if payload.lower >= payload.upper:
+        raise HTTPException(422, "الحد الأعلى يجب أن يكون أكبر من الأدنى")
+    try:
+        plan_grid(grid.capital, payload.lower, payload.upper, payload.levels, public.market(grid.symbol))
+    except Exception as exc:
+        raise HTTPException(422, "تعذر تطبيق النطاق أو عدد المستويات وفق قيود السوق") from exc
+    put(db, f"edit:{grid.id}", f"{payload.lower}|{payload.upper}|{payload.levels}")
+    log(db, grid.id, "طلب تعديل", f"{payload.lower} - {payload.upper} / {payload.levels}")
+    return {"ok": True, "message": "سيطبق العامل التعديل في دورته التالية؛ أوامر البيع والمخزون محفوظة"}
+
+@router.get("/api/risk", dependencies=[Depends(auth)])
+def risk_settings(db=Depends(get_db)):
+    return {"loss": get(db, "loss", "10"), "daily": get(db, "daily", "5"),
+            "exposure": get(db, "exposure", "1000")}
+
+@router.post("/api/risk", dependencies=[Depends(auth)])
+def update_risk(payload: RiskUpdate, db=Depends(get_db)):
+    for key, value in (("loss", payload.loss), ("daily", payload.daily), ("exposure", payload.exposure)):
+        put(db, key, str(value))
+    return {"ok": True, "loss": str(payload.loss), "daily": str(payload.daily), "exposure": str(payload.exposure)}
 
 @router.get("/api/grids/{grid_id}/chart", dependencies=[Depends(auth)])
 def chart(grid_id: int, db=Depends(get_db), public=Depends(get_public)):
@@ -84,13 +172,11 @@ def chart(grid_id: int, db=Depends(get_db), public=Depends(get_public)):
     except Exception as exc:
         raise HTTPException(502, "market data unavailable") from exc
 
-
 @router.get("/api/events", dependencies=[Depends(auth)])
 def events(db=Depends(get_db)):
     return recent(db, 50)
 
-
 @router.post("/api/stop", dependencies=[Depends(auth)])
 def stop(grid_id: int | None = None, db=Depends(get_db)):
     kill(db, grid_id=grid_id)
-    return {"ok": True}
+    return {"ok": True, "message": "تم إيقاف الشبكات؛ لم يتم بيع الأصول أو إلغاء الأوامر"}
