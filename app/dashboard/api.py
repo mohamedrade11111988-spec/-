@@ -46,6 +46,7 @@ class WalletChange(BaseModel):
 class DisplayPreferences(BaseModel):
     fee_percent: Decimal = Field(ge=0, le=2)
     refresh_seconds: int = Field(ge=10, le=60)
+    ai_timeframe: str = "1h"
 
 class BacktestRequest(BaseModel):
     symbol: str = Field(min_length=3, max_length=30)
@@ -289,15 +290,18 @@ def wallet_balance(db) -> Decimal:
 def display_preferences(db=Depends(get_db)):
     return {"fee_percent": get(db, "fee_percent", "0.1"),
             "refresh_seconds": int(get(db, "refresh_seconds", "20")),
-            "theme": "light"}
+            "ai_timeframe": get(db, "ai_timeframe", "1h"), "theme": "light"}
 
 
 @router.post("/api/preferences", dependencies=[Depends(auth)])
 def update_display_preferences(payload: DisplayPreferences, db=Depends(get_db)):
+    if payload.ai_timeframe not in {"15m", "1h", "4h", "1d"}:
+        raise HTTPException(422, "unsupported AI timeframe")
+    put(db, "ai_timeframe", payload.ai_timeframe)
     put(db, "fee_percent", str(payload.fee_percent))
     put(db, "refresh_seconds", str(payload.refresh_seconds))
     return {"ok": True, "fee_percent": str(payload.fee_percent),
-            "refresh_seconds": payload.refresh_seconds, "theme": "light"}
+            "refresh_seconds": payload.refresh_seconds, "ai_timeframe": payload.ai_timeframe, "theme": "light"}
 
 
 @router.get("/api/paper-wallet", dependencies=[Depends(auth)])
