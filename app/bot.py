@@ -34,7 +34,7 @@ def main(stop_event: threading.Event | None = None):
         identity = call("getMe")
         log.info("Telegram polling started for bot @%s; owner chat configured", identity.get("username", "unknown"))
     except Exception as exc:
-        log.exception("Telegram startup failed (%s)", type(exc).__name__)
+        log.error("Telegram startup failed (%s); check token and webhook configuration", type(exc).__name__)
         return
 
     while not stop_event.is_set():
@@ -59,7 +59,7 @@ def main(stop_event: threading.Event | None = None):
                     reply = handle(message_text, state, db, public, key)
                 call("sendMessage", chat_id=owner, text=reply, reply_markup=keyboard)
         except Exception as exc:
-            log.exception("Telegram polling iteration failed (%s)", type(exc).__name__)
+            log.error("Telegram polling iteration failed (%s)", type(exc).__name__)
             stop_event.wait(5)
 
 
