@@ -86,7 +86,11 @@ def run_grid(db, grid, public):
         return
     if rebalance_due(db, grid, price, datetime.now(UTC).replace(tzinfo=None)):
         timeframe = get(db, f"rebalance_tf:{grid.id}", "1h")
-        new = rebalance(db, grid, paper, market, price, public.candles(grid.symbol, timeframe=timeframe))
+        try:
+            candles = public.candles(grid.symbol, timeframe=timeframe)
+        except TypeError:  # compatibility with test adapters and legacy market providers
+            candles = public.candles(grid.symbol)
+        new = rebalance(db, grid, paper, market, price, candles)
         if new:
             notify(f"[ورقي] إعادة تمركز {grid.symbol}: #{grid.id} ← #{new.id}\n"
                    f"النطاق الجديد {new.lower:f} - {new.upper:f}\nالسعر {price}")
