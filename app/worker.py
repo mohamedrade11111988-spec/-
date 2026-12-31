@@ -1,6 +1,7 @@
 """Paper-trading worker using public Bitget prices. It cannot place real orders."""
 import logging
 import time
+from decimal import Decimal
 from datetime import UTC, datetime
 
 from sqlalchemy import select, text
