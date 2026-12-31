@@ -4,6 +4,8 @@ import threading
 
 from app.core.config import get_settings
 from app.db.session import session
+from app.db.locks import process_lock
+from sqlalchemy import text
 from app.exchange.bitget import BitgetSpot
 from app.telegram.api import call
 from app.telegram.handlers import handle, is_secret_step
@@ -53,7 +55,7 @@ def _menu_action(action, db, public, state, key):
     return reply, MAIN_MENU if action == "stop" else back
 
 
-def main(stop_event: threading.Event | None = None):
+def _poll(stop_event: threading.Event, lock_connection):
     logging.basicConfig(level=logging.INFO)
     stop_event = stop_event or threading.Event()
     settings = get_settings()
@@ -80,7 +82,12 @@ def main(stop_event: threading.Event | None = None):
     while not stop_event.is_set():
         try:
             updates = call("getUpdates", offset=offset, timeout=25,
-                           allowed_updates=["message", "callback_query"])
+                           allowed_updates=["message", "callback_query"])            try:
+                lock_connection.execute(text("SELECT 1"))
+            except Exception:
+                log.error("Telegram singleton lock connection was lost; stopping this poller")
+                stop_event.set()
+                return
             for update in updates:
                 offset = update["update_id"] + 1
                 query = update.get("callback_query")
@@ -138,6 +145,23 @@ def main(stop_event: threading.Event | None = None):
         except Exception as exc:
             log.error("Telegram polling iteration failed (%s)", type(exc).__name__)
             stop_event.wait(5)
+
+
+def main(stop_event: threading.Event | None = None):
+    logging.basicConfig(level=logging.INFO)
+    stop_event = stop_event or threading.Event()
+    settings = get_settings()
+    if not settings.telegram_bot_token or not settings.telegram_chat_id:
+        log.warning("Telegram bot disabled: configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
+        return
+    try:
+        with process_lock("telegram-poller") as lock_connection:
+            if lock_connection is None:
+                return
+            _poll(stop_event, lock_connection)
+    except Exception as exc:
+        log.error("Telegram poller could not acquire/maintain its singleton lock (%s)",
+                  type(exc).__name__)
 
 
 if __name__ == "__main__":
