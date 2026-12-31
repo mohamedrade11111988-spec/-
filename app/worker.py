@@ -81,7 +81,7 @@ def run_grid(db, grid, public):
             side = "شراء" if o.side == "buy" else "بيع"
             notify(f"[ورقي] تنفيذ {side} {grid.symbol}\nالسعر {o.price:f}\nالكمية {o.filled:f}")
     if check_loss(db, grid, paper, market, price):
-        notify(f"🛑 حد الخسارة 10% للشبكة #{grid.id} {grid.symbol} عند {price}\n"
+        notify(f"🛑 حد الخسارة {get(db, 'loss', '10')}% للشبكة #{grid.id} {grid.symbol} عند {price}\n"
                "أُلغي الشراء وبقيت أوامر البيع. لم يُبع شيء بسعر السوق.")
         return
     if rebalance_due(db, grid, price, datetime.now(UTC).replace(tzinfo=None)):
