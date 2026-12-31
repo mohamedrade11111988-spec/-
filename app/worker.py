@@ -85,7 +85,8 @@ def run_grid(db, grid, public):
                "أُلغي الشراء وبقيت أوامر البيع. لم يُبع شيء بسعر السوق.")
         return
     if rebalance_due(db, grid, price, datetime.now(UTC).replace(tzinfo=None)):
-        new = rebalance(db, grid, paper, market, price, public.candles(grid.symbol))
+        timeframe = get(db, f"rebalance_tf:{grid.id}", "1h")
+        new = rebalance(db, grid, paper, market, price, public.candles(grid.symbol, timeframe=timeframe))
         if new:
             notify(f"[ورقي] إعادة تمركز {grid.symbol}: #{grid.id} ← #{new.id}\n"
                    f"النطاق الجديد {new.lower:f} - {new.upper:f}\nالسعر {price}")
