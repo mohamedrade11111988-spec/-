@@ -8,8 +8,8 @@ from app.execution.rebalance import cancel_buys
 MAX_LOSS = Decimal("0.10")
 
 
-def check_loss(db, grid, paper, market, price) -> bool:
-    if grid.status != "active" or paper.equity(price) >= grid.capital * (1 - MAX_LOSS):
+def check_loss(db, grid, paper, market, price, max_loss=MAX_LOSS) -> bool:
+    if grid.status != "active" or paper.equity(price) >= grid.capital * (1 - max_loss):
         return False
     grid.status = "retiring"
     log(db, grid.id, "حد الخسارة", f"عند {price}")

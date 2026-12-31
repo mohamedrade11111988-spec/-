@@ -1,20 +1,21 @@
-"""Token-protected dashboard API. Profit is an estimate that assumes a 0.1% fee."""
+"""Token-protected dashboard API (paper trading figures)."""
 import secrets
-from decimal import Decimal
+from datetime import UTC
+from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.events import recent
-from app.db.models import Grid, GridLevel, Order
+from app.db.models import Grid, Snapshot
 from app.db.session import session
 from app.exchange.bitget import BitgetSpot
 from app.execution.control import kill
+from app.performance import performance
 
-FEE = Decimal("0.001")
 router = APIRouter()
 
 
@@ -32,26 +33,29 @@ def get_db():
         yield db
 
 
+@lru_cache
 def get_public():
     return BitgetSpot()
 
 
-def summary(db, grid) -> dict:
-    levels = {x.level: x for x in db.scalars(
-        select(GridLevel).where(GridLevel.grid_id == grid.id))}
-    orders = db.scalars(select(Order).where(Order.grid_id == grid.id)).all()
-    profit = sum((o.filled * o.price * (1 - FEE) - levels[o.level].buy_price
-                  * levels[o.level].buy_qty for o in orders
-                  if o.side == "sell" and o.status == "filled"), Decimal(0))
-    open_orders = [o for o in orders if o.status == "open"]
+def card(row) -> dict:
+    g = row["grid"]
     return {
-        "id": grid.id, "symbol": grid.symbol, "status": grid.status, "mode": grid.mode,
-        "capital": float(grid.capital), "lower": float(grid.lower),
-        "upper": float(grid.upper), "profit": float(profit),
-        "buys": sum(o.side == "buy" for o in open_orders),
-        "sells": sum(o.side == "sell" for o in open_orders),
-        "orders": [{"side": o.side, "price": float(o.price)} for o in open_orders],
+        "id": g.id, "symbol": g.symbol, "status": g.status, "portfolio": g.portfolio,
+        "capital": float(g.capital), "lower": float(g.lower), "upper": float(g.upper),
+        "price": float(row["price"]), "realized": float(row["realized"]),
+        "floating": float(row["floating"]), "fees": float(row["fees"]),
+        "cycles": row["cycles"],
+        "buys": sum(o.side == "buy" for o in row["open"]),
+        "sells": sum(o.side == "sell" for o in row["open"]),
     }
+
+
+def rows_or_502(db, public):
+    try:
+        return performance(db, public.price)
+    except Exception as exc:
+        raise HTTPException(502, "market data unavailable") from exc
 
 
 @router.get("/")
@@ -59,26 +63,32 @@ def page():
     return FileResponse(Path(__file__).with_name("index.html"))
 
 
-@router.get("/api/grids", dependencies=[Depends(auth)])
-def grids(db=Depends(get_db)):
-    query = select(Grid).where(Grid.status != "draft").order_by(Grid.id)
-    return [summary(db, g) for g in db.scalars(query)]
+@router.get("/api/overview", dependencies=[Depends(auth)])
+def overview(db=Depends(get_db), public=Depends(get_public)):
+    history = db.scalars(select(Snapshot).order_by(Snapshot.id.desc()).limit(720)).all()
+    return {
+        "grids": [card(r) for r in rows_or_502(db, public)],
+        "history": [{"time": int(s.created_at.replace(tzinfo=UTC).timestamp()),
+                     "value": float(s.realized + s.floating)} for s in reversed(history)],
+        "events": recent(db, 60),
+    }
 
 
 @router.get("/api/grids/{grid_id}/chart", dependencies=[Depends(auth)])
-def chart(grid_id: int, db=Depends(get_db), public=Depends(get_public)):
-    grid = db.get(Grid, grid_id)
-    if not grid:
+def chart(grid_id: int, tf: str = Query("1h", pattern="^(15m|1h|4h|1d)$"),
+          db=Depends(get_db), public=Depends(get_public)):
+    if not db.get(Grid, grid_id):
         raise HTTPException(404)
+    row = next(r for r in rows_or_502(db, public) if r["grid"].id == grid_id)
     try:
-        return [c[2] for c in public.candles(grid.symbol)]
+        candles = public.ohlc(row["grid"].symbol, tf)
     except Exception as exc:
         raise HTTPException(502, "market data unavailable") from exc
-
-
-@router.get("/api/events", dependencies=[Depends(auth)])
-def events(db=Depends(get_db)):
-    return recent(db, 50)
+    return {
+        "candles": candles,
+        "orders": [{"side": o.side, "price": float(o.price)} for o in row["open"]],
+        "avg_cost": float(row["avg_cost"]) if row["avg_cost"] else None,
+    }
 
 
 @router.post("/api/stop", dependencies=[Depends(auth)])

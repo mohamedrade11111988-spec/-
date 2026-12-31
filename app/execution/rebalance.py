@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.db.events import log
 from app.db.models import Grid, GridLevel, Order, Rebalance
 from app.execution.engine import start, sync
-from app.strategy.analysis import suggest
+from app.strategy.analysis import Suggestion, suggest
 from app.strategy.grid import plan_grid
 
 THRESHOLD = Decimal("0.02")
@@ -47,13 +47,15 @@ def cancel_buys(db, grid, exchange):
     db.commit()
 
 
-def rebalance(db, grid, exchange, market, price, candles, now=None) -> Grid | None:
+def rebalance(db, grid, exchange, market, price, candles, now=None, force=False,
+              bounds=None) -> Grid | None:
     now = now or datetime.now(UTC).replace(tzinfo=None)
-    if not due(db, grid, price, now):
+    if grid.status != "active" or not (force or due(db, grid, price, now)):
         return None
     free = grid.capital - locked_capital(db, grid)
     try:  # validate the successor BEFORE cancelling anything
-        s = suggest(candles, free, market)
+        s = (Suggestion(*bounds, "manual", 0, 0) if bounds
+             else suggest(candles, free, market))
         plan = plan_grid(free, s.lower, s.upper, s.levels, market)
     except ValueError:
         return None

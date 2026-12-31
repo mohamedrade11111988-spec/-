@@ -11,7 +11,7 @@ from test_bot import Public
 from cryptography.fernet import Fernet
 
 from app.core.config import get_settings
-from app.dashboard.api import summary
+from app.performance import performance
 from app.db.models import Grid, Rebalance
 from app.db.session import session
 from app.telegram.handlers import MENU, handle
@@ -49,6 +49,6 @@ def test_full_paper_flow(monkeypatch):
             for grid in db.scalars(select(Grid).order_by(Grid.id)).all():
                 run_grid(db, grid, public)
         assert db.scalars(select(Rebalance)).all()
-        rows = [summary(db, g) for g in db.scalars(select(Grid))]
-        assert sum(r["profit"] for r in rows) > 0
+        rows = performance(db, public.price)
+        assert sum(r["realized"] for r in rows) > 0
     get_settings.cache_clear()
