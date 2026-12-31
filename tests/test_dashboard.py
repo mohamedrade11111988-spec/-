@@ -40,4 +40,16 @@ def test_auth_list_and_stop(monkeypatch):
     assert saved.status_code == 200
     assert client.get("/api/risk", headers=headers).json() == {
         "loss": "8", "daily": "4", "exposure": "750"}
+    assert client.get("/api/paper-wallet", headers=headers).json()["balance"] == "0"
+    added = client.post("/api/paper-wallet/deposit", headers=headers,
+                        json={"amount": "2500", "note": "رصيد بداية تجريبي"})
+    assert added.status_code == 200 and added.json()["balance"] == "2500"
+    withdrawn = client.post("/api/paper-wallet/withdraw", headers=headers,
+                            json={"amount": "500", "note": "تعديل رصيد"})
+    assert withdrawn.status_code == 200 and withdrawn.json()["balance"] == "2000"
+    rejected = client.post("/api/paper-wallet/withdraw", headers=headers,
+                           json={"amount": "2501"})
+    assert rejected.status_code == 409
+    wallet = client.get("/api/paper-wallet", headers=headers).json()
+    assert wallet["balance"] == "2000" and len(wallet["transactions"]) == 2
     app.dependency_overrides.clear()
