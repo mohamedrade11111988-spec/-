@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from test_engine import D, setup
 
-from app.db.models import Order
+from app.db.models import Grid, Order
 from app.execution.daily_loss import check_daily
 from app.execution.engine import sync
 
@@ -45,3 +45,18 @@ def test_worker_enforces_daily_loss_and_cancels_buys():
     assert grid.status == "retiring"
     assert not db.scalars(select(Order).where(
         Order.side == "buy", Order.status.in_(["open", "pending"]))).all()
+
+
+def test_daily_stop_blocks_new_grids_until_next_utc_day():
+    db, grid, ex = setup()
+    sync(db, grid, ex)
+    ex.tick(D(85000))
+    sync(db, grid, ex)
+    assert check_daily(db, lambda s: D(90000), "2027-01-01") == 0
+    assert check_daily(db, lambda s: D(40000), "2027-01-01") == 1
+    new = Grid(symbol="ETH/USDT", capital=D(370), lower=D(2000), upper=D(3000), status="active")
+    db.add(new)
+    db.commit()
+    assert check_daily(db, lambda s: D(2500), "2027-01-01") == 1
+    assert new.status == "retiring"
+    assert check_daily(db, lambda s: D(2500), "2027-01-02") == 0
