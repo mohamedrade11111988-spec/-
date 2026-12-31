@@ -15,6 +15,9 @@ from app.exchange.bitget import BitgetSpot
 from app.execution.control import kill
 from app.execution.engine import start
 from app.strategy.grid import plan_grid
+from app.strategy.analysis import indicators, suggest
+from app.strategy.backtest import backtest as run_backtest
+from app.execution.rebalance import locked_capital
 
 FEE = Decimal("0.001")
 router = APIRouter()
@@ -43,6 +46,15 @@ class WalletChange(BaseModel):
 class DisplayPreferences(BaseModel):
     fee_percent: Decimal = Field(ge=0, le=2)
     refresh_seconds: int = Field(ge=10, le=60)
+
+class BacktestRequest(BaseModel):
+    symbol: str = Field(min_length=3, max_length=30)
+    capital: Decimal = Field(gt=0, le=10000000)
+    timeframe: str = Field(default="1h")
+    candles: int = Field(default=700, ge=300, le=2000)
+
+class AIRebalanceRequest(BaseModel):
+    timeframe: str = Field(default="1h")
 
 def auth(authorization: str = Header("")):
     token = get_settings().dashboard_token
@@ -186,6 +198,83 @@ def chart(grid_id: int, timeframe: str = "15m", db=Depends(get_db), public=Depen
                 "candles": candles, "current_price": str(public.price(grid.symbol))}
     except Exception as exc:
         raise HTTPException(502, "market data unavailable") from exc
+
+@router.post("/api/backtest", dependencies=[Depends(auth)])
+def dashboard_backtest(payload: BacktestRequest, public=Depends(get_public)):
+    if payload.timeframe not in {"5m", "15m", "1h", "4h", "1d"}:
+        raise HTTPException(422, "unsupported timeframe")
+    symbol = payload.symbol.upper().replace("/", "").removesuffix("USDT") + "/USDT"
+    try:
+        market = public.market(symbol)
+        candles = public.candles(symbol, timeframe=payload.timeframe, limit=payload.candles)
+        result = run_backtest(candles, payload.capital, market)
+        return {"symbol": symbol, "timeframe": payload.timeframe,
+                "history_candles": len(candles), "result": {
+                    "profit": str(result["profit"]), "profit_pct": str(result["profit_pct"]),
+                    "drawdown_pct": str(result["drawdown_pct"]), "hold_pct": str(result["hold_pct"]),
+                    "cycles": result["cycles"], "stopped": result["stopped"],
+                    "regime": result["regime"], "levels": result["levels"],
+                    "tested_candles": result["candles"]}}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, "تعذر جلب بيانات السوق أو تشغيل الاختبار") from exc
+
+
+@router.get("/api/grids/{grid_id}/ai-rebalance-preview", dependencies=[Depends(auth)])
+def ai_rebalance_preview(grid_id: int, timeframe: str = "1h",
+                         db=Depends(get_db), public=Depends(get_public)):
+    allowed = {"15m", "1h", "4h", "1d"}
+    if timeframe not in allowed:
+        raise HTTPException(422, "unsupported timeframe")
+    grid = db.get(Grid, grid_id)
+    if not grid or grid.status != "active":
+        raise HTTPException(409, "تحليل النقل متاح للشبكات النشطة فقط")
+    free = grid.capital - locked_capital(db, grid)
+    if free <= 0:
+        raise HTTPException(409, "لا يوجد رأس مال حر كافٍ لإنشاء شبكة بديلة")
+    try:
+        market = public.market(grid.symbol)
+        frames = {}
+        for tf in ("1h", "4h", "1d"):
+            bars = public.candles(grid.symbol, timeframe=tf, limit=240)
+            ind = indicators(bars)
+            trend = "ranging" if ind["adx"] <= 25 else (
+                "uptrend" if ind["ema_fast"] > ind["ema_slow"] else "downtrend")
+            frames[tf] = {"trend": trend, "adx": round(ind["adx"], 2),
+                          "rsi": round(ind["rsi"], 2), "price": ind["price"]}
+        selected = public.candles(grid.symbol, timeframe=timeframe, limit=240)
+        plan = suggest(selected, free, market, allow_downtrend=True)
+        aligned = sum(1 for v in frames.values() if v["trend"] == plan.regime)
+        return {"grid_id": grid.id, "symbol": grid.symbol, "timeframe": timeframe,
+                "free_capital": str(free), "current_price": str(public.price(grid.symbol)),
+                "recommendation": {"lower": str(plan.lower), "upper": str(plan.upper),
+                    "levels": plan.levels, "regime": plan.regime, "adx": round(plan.adx, 2),
+                    "rsi": round(plan.rsi, 2), "trend_alignment": aligned,
+                    "confidence": round(aligned / len(frames) * 100),
+                    "frames": frames},
+                "execution": "paper_only",
+                "warning": "تحليل كمي متعدد الأطر وليس نموذج تعلم آلي؛ يلزم مراجعة التوصية قبل اعتماد النقل."}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, "تعذر تحليل الأطر الزمنية") from exc
+
+
+@router.post("/api/grids/{grid_id}/ai-rebalance", dependencies=[Depends(auth)])
+def approve_ai_rebalance(grid_id: int, payload: AIRebalanceRequest, db=Depends(get_db)):
+    if payload.timeframe not in {"15m", "1h", "4h", "1d"}:
+        raise HTTPException(422, "unsupported timeframe")
+    grid = db.get(Grid, grid_id)
+    if not grid or grid.status != "active":
+        raise HTTPException(409, "الشبكة غير نشطة")
+    put(db, f"rebalance_tf:{grid.id}", payload.timeframe)
+    put(db, f"force:{grid.id}", "1")
+    log(db, grid.id, "اعتماد نقل AI", f"الإطار {payload.timeframe} · Paper")
+    db.commit()
+    return {"ok": True, "status": "queued", "timeframe": payload.timeframe,
+            "message": "تم اعتماد التوصية؛ سينفذها العامل الورقي بعد إعادة التحقق من رأس المال والمخاطر."}
+
 
 @router.get("/api/events", dependencies=[Depends(auth)])
 def events(db=Depends(get_db)):
