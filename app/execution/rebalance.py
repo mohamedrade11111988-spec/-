@@ -65,6 +65,7 @@ def rebalance(db, grid, exchange, market, price, candles, now=None) -> Grid | No
     db.commit()
     cancel_buys(db, grid, exchange)
     sync(db, grid, exchange, market, price)  # record cancels and any fills
+    cancel_buys(db, grid, exchange)  # cancel buy follow-ups created by fills while retiring
     if grid.status != "retiring":
         return None
     # A buy may have filled during the cancel: recompute, never over-allocate.
