@@ -33,7 +33,7 @@ def markup(rows=None):
 def _menu_action(action, db, public, state, key):
     back = [[("⬅️ القائمة الرئيسية", "m:home")]]
     if action == "home":
-        return "لوحة التحكم الرئيسية\nاختر العملية المطلوبة:", MAIN_MENU
+        return panel.home(db, public), MAIN_MENU
     if action in ("grids", "manage"):
         reply, rows = panel.grid_list(db)
         return reply, rows + back
@@ -126,8 +126,10 @@ def _poll(stop_event: threading.Event, lock_connection):
                 message_text = msg.get("text") or ""
                 if message_text.startswith("/start"):
                     state.clear()
+                    with session() as db:
+                        welcome = panel.home(db, public)
                     call("sendMessage", chat_id=owner,
-                         text="مرحباً بك في لوحة Smart Grid\nالتداول الحالي ورقي فقط. اختر العملية:",
+                         text=welcome,
                          reply_markup=markup())
                     continue
                 if not message_text:
