@@ -29,4 +29,8 @@ Implementation is incremental. Each phase must include tests and a status update
 
 ## Current status
 
-Repository bootstrap only. Trading functionality is not implemented and this repository does not place orders.
+This repository contains a working paper-trading prototype with grid planning, a paper exchange, rule-based market analysis, portfolio grouping, risk controls, Telegram controls, a dashboard, PostgreSQL migrations, and automated tests.
+
+The latest independently inspected GitHub Actions run for commit `3f4bb8a5b25f16bd1279357f77899320d3e3ff32` completed with **39 tests passed** using Python 3.12 and PostgreSQL 16. This does not establish authenticated Bitget/Telegram integration or production readiness.
+
+**Release status: paper trading and controlled testing only. Live trading is not approved.** The current analysis is deterministic indicator/rule logic, not machine learning. See `PROJECT_STATUS.md` and `AUDIT_REPORT.md` for verified status, gaps, and release gates.
