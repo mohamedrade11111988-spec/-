@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from app.db.models import Grid, Order, Rebalance
 from app.db.session import session
 from app.db.locks import process_lock
-from app.db.events import log
+from app.db.events import log as log_event
 from app.db.settings import take
 from app.exchange.bitget import BitgetSpot
 from app.exchange.paper import PaperExchange
@@ -48,7 +48,7 @@ def run_grid(db, grid, public):
             now = datetime.now(UTC).replace(tzinfo=None)
             db.add(Rebalance(symbol=grid.symbol, old_id=grid.id, new_id=successor.id,
                              created_at=now, reason=f"manual grid edit from #{grid.id}"))
-            log(db, grid.id, "تعديل الشبكة", f"إنشاء شبكة بديلة #{successor.id}")
+            log_event(db, grid.id, "تعديل الشبكة", f"إنشاء شبكة بديلة #{successor.id}")
             start(db, successor, plan, price)
             notify(f"تم تطبيق التعديل بإنشاء الشبكة الورقية #{successor.id}.")
         except Exception as exc:
