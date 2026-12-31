@@ -18,4 +18,5 @@ def check_loss(db, grid, paper, market, price) -> bool:
     db.commit()
     cancel_buys(db, grid, paper)
     sync(db, grid, paper, market, price)
+    cancel_buys(db, grid, paper)
     return True
