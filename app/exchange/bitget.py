@@ -49,3 +49,15 @@ class BitgetSpot:
     def candles(self, symbol, timeframe="1h", limit=200):
         rows = self.client.fetch_ohlcv(symbol, timeframe, limit=limit)
         return [(r[2], r[3], r[4]) for r in rows[:-1]]  # drop the unfinished candle
+
+    def ohlcv(self, symbol, timeframe="15m", limit=240):
+        """Return timestamped OHLCV bars for the dashboard chart."""
+        rows = self.client.fetch_ohlcv(symbol, timeframe, limit=limit)
+        return [{
+            "time": int(row[0] // 1000),
+            "open": float(row[1]),
+            "high": float(row[2]),
+            "low": float(row[3]),
+            "close": float(row[4]),
+            "volume": float(row[5] or 0),
+        } for row in rows]
