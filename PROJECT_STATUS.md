@@ -132,3 +132,13 @@
 - Added dashboard API regression assertions for resume, retire, and risk settings. CI: 43 passed, 3 warnings (run 52940608279).
 - Railway deployment `bc473c61-e521-4e68-b0e3-ad54dedac01f` for commit `ea9a8a5e71320e689aa6729f218ae6256ea6166a` is SUCCESS; app and PostgreSQL Online, one running replica each, no active warnings/criticals.
 - Remaining dashboard parity work: multi-coin portfolio creation/management, backtesting UI, secure credential-management UI, and full browser/mobile interaction verification. Do not describe these as implemented yet.
+
+## Light dashboard, TradingView and virtual wallet update (2026-12-31)
+- Reworked dashboard to a light responsive visual theme with compact activity feed and settings drawer.
+- Added embedded TradingView market chart with selectable BTC/ETH/SOL/BNB symbols and timeframes. This is a third-party market display, not a Bitget execution-price guarantee.
+- Added authenticated virtual Paper USDT wallet endpoints for manual deposits/withdrawals, balance and transaction history; withdrawals cannot exceed the virtual balance.
+- Added persisted display preferences for fee estimate and refresh interval; fee estimate now feeds dashboard's displayed realized-profit estimate.
+- Risk controls moved into the settings drawer. Paper-only scope remains unchanged.
+- Important limitation: virtual wallet ledger is currently an independent demo cash ledger; it does not yet reserve/release grid capital or synchronize balances with Telegram-created grids. It never touches Bitget funds.
+- CI run 52942122411: 43 passed, 3 warnings. Railway deployment a7d83e26-a6dd-4a09-abe5-bf002e2eb8fc for commit 3984437b818ee5ed846a8e220d71e68240459815 SUCCESS; app and PostgreSQL online, one replica each, no active warnings/criticals.
+- Browser-level verification of TradingView iframe rendering and mobile layout remains outstanding.
