@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.db.events import log
 from app.db.models import Grid, GridLevel, Order, Rebalance
+from app.db.settings import get, pop
 from app.execution.engine import start, sync
 from app.strategy.analysis import suggest
 from app.strategy.grid import plan_grid
@@ -19,9 +20,12 @@ MAX_PER_DAY = 2
 
 
 def due(db, grid, price, now) -> bool:
+    forced = get(db, f"force:{grid.id}") == "1"
     outside = (price > grid.upper * (1 + THRESHOLD) or price < grid.lower * (1 - THRESHOLD))
-    if grid.status != "active" or not outside:
+    if grid.status != "active" or not (outside or forced):
         return False
+    if forced:
+        return True
     times = db.scalars(select(Rebalance.created_at).where(
         Rebalance.symbol == grid.symbol, Rebalance.created_at > now - timedelta(days=1))).all()
     return len(times) < MAX_PER_DAY and all(now - t >= COOLDOWN for t in times)
@@ -77,4 +81,5 @@ def rebalance(db, grid, exchange, market, price, candles, now=None) -> Grid | No
                      reason=f"price {price} left range; {s.regime}, ADX {s.adx:.0f}"))
     log(db, grid.id, "إعادة تمركز", f"إلى #{new.id} عند {price}")
     start(db, new, plan, price)
+    pop(db, f"force:{grid.id}")
     return new
