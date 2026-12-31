@@ -82,7 +82,8 @@ def _poll(stop_event: threading.Event, lock_connection):
     while not stop_event.is_set():
         try:
             updates = call("getUpdates", offset=offset, timeout=25,
-                           allowed_updates=["message", "callback_query"])            try:
+                           allowed_updates=["message", "callback_query"])
+            try:
                 lock_connection.execute(text("SELECT 1"))
             except Exception:
                 log.error("Telegram singleton lock connection was lost; stopping this poller")
