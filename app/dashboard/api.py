@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.events import recent, log
-from app.db.models import Grid, GridLevel, Order, Rebalance
+from app.db.models import Event, Grid, GridLevel, Order, Rebalance, Setting
 from app.db.session import session
 from app.db.settings import get, put
 from app.exchange.bitget import BitgetSpot
@@ -35,6 +35,10 @@ class RiskUpdate(BaseModel):
     loss: Decimal = Field(gt=0, le=50)
     daily: Decimal = Field(gt=0, le=50)
     exposure: Decimal = Field(gt=0, le=10000000)
+
+class WalletChange(BaseModel):
+    amount: Decimal = Field(gt=0, le=1000000000)
+    note: str = Field(default="إضافة رصيد تجريبي", max_length=160)
 
 def auth(authorization: str = Header("")):
     token = get_settings().dashboard_token
@@ -177,6 +181,42 @@ def chart(grid_id: int, db=Depends(get_db), public=Depends(get_public)):
 @router.get("/api/events", dependencies=[Depends(auth)])
 def events(db=Depends(get_db)):
     return recent(db, 50)
+
+def wallet_balance(db) -> Decimal:
+    row = db.get(Setting, "paper_wallet")
+    return Decimal(row.value) if row else Decimal("0")
+
+
+@router.get("/api/paper-wallet", dependencies=[Depends(auth)])
+def paper_wallet(db=Depends(get_db)):
+    rows = db.scalars(select(Event).where(Event.grid_id == 0, Event.kind.in_(("paper_deposit", "paper_withdraw")))
+                      .order_by(Event.id.desc()).limit(20)).all()
+    return {"balance": str(wallet_balance(db)), "currency": "USDT", "transactions": [
+        {"id": x.id, "type": x.kind, "detail": x.detail, "created_at": x.created_at.isoformat() if x.created_at else None}
+        for x in rows
+    ]}
+
+
+@router.post("/api/paper-wallet/deposit", dependencies=[Depends(auth)])
+def paper_wallet_deposit(payload: WalletChange, db=Depends(get_db)):
+    balance = wallet_balance(db) + payload.amount
+    db.merge(Setting(key="paper_wallet", value=str(balance)))
+    db.add(Event(grid_id=0, kind="paper_deposit", detail=f"+{payload.amount} USDT · {payload.note}"))
+    db.commit()
+    return {"ok": True, "balance": str(balance), "currency": "USDT"}
+
+
+@router.post("/api/paper-wallet/withdraw", dependencies=[Depends(auth)])
+def paper_wallet_withdraw(payload: WalletChange, db=Depends(get_db)):
+    balance = wallet_balance(db)
+    if payload.amount > balance:
+        raise HTTPException(409, "الرصيد الافتراضي غير كافٍ")
+    balance -= payload.amount
+    db.merge(Setting(key="paper_wallet", value=str(balance)))
+    db.add(Event(grid_id=0, kind="paper_withdraw", detail=f"-{payload.amount} USDT · {payload.note}"))
+    db.commit()
+    return {"ok": True, "balance": str(balance), "currency": "USDT"}
+
 
 @router.post("/api/stop", dependencies=[Depends(auth)])
 def stop(grid_id: int | None = None, db=Depends(get_db)):
