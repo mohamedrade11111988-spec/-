@@ -10,16 +10,10 @@ from app.execution.control import kill
 from app.execution.engine import start
 from app.strategy.analysis import suggest
 from app.strategy.grid import plan_grid
-from app.telegram.backtest import handle_backtest
-from app.telegram.edit import handle_edit
-from app.telegram.errors import ar
 from app.telegram.group import BUTTON, handle_group
-from app.telegram.panel import BUTTON as PANEL
-from app.telegram.panel import RISK, SUMMARY, TEST, resume, summary
-from app.telegram.report import report
 
-MENU = ["📊 الشبكات", "➕ شبكة ورقية", "🛑 إيقاف الكل", "🔑 مفاتيح Bitget", BUTTON, "📜 السجل", "📈 التقرير", PANEL, SUMMARY, RISK, TEST]
-HELP = "اختر من القائمة، أو أرسل: تفاصيل 1 ، إيقاف 1 ، تشغيل 1 ، اختبار BTC 100 ، إلغاء"
+MENU = ["📊 الشبكات", "➕ شبكة ورقية", "🛑 إيقاف الكل", "🔑 مفاتيح Bitget", BUTTON, "📜 السجل"]
+HELP = "اختر من القائمة، أو أرسل: تفاصيل 1 ، إيقاف 1 ، تشغيل 1 ، إلغاء"
 ASK = {
     "symbol": "العملة؟ مثال: BTCUSDT",
     "capital": "رأس المال بالـ USDT؟",
@@ -45,15 +39,6 @@ def handle(text, state, db, public, key) -> str:
     reply = handle_group(text, state, db, public)
     if reply is not None:
         return reply
-    if text == SUMMARY:
-        return summary(db, public)
-    if text == TEST:
-        state["test"] = True
-        return "أرسل العملة ورأس المال، مثال: BTC 100"
-    if state.pop("test", False) and len(text.split()) in (1, 2):
-        return handle_backtest(["اختبار", *text.split()], public)
-    if text == MENU[6]:
-        return report(db, public)
     if text == MENU[5]:
         return "\n".join(recent(db)) or "السجل فارغ."
     if text == MENU[0]:
@@ -85,7 +70,7 @@ def handle(text, state, db, public, key) -> str:
                             public.market(d["symbol"]))
             except Exception as exc:
                 state.clear()
-                reason = ar(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
+                reason = str(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
                 return f"لا أقترح شبكة: {reason}"
             d.update(lower=s.lower, upper=s.upper, levels=Decimal(s.levels))
             state["steps"], step = [], "levels"
@@ -123,7 +108,7 @@ def handle(text, state, db, public, key) -> str:
                              public.market(d["symbol"]))
         except Exception as exc:
             state.clear()
-            reason = ar(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
+            reason = str(exc) if isinstance(exc, ValueError) else "تعذر جلب بيانات السوق"
             return f"لا يمكن إنشاء الشبكة: {reason}"
         state["plan"] = plan
         profits = [c.net_profit for c in plan]
@@ -142,12 +127,6 @@ def handle(text, state, db, public, key) -> str:
         return f"بدأت الشبكة الورقية #{grid.id}. السعر الحالي {price}."
 
     parts = text.split()
-    if len(parts) == 5 and parts[0] == "تعديل":
-        state.clear()
-        return handle_edit(parts, db, public)
-    if len(parts) in (2, 3) and parts[0] == "اختبار":
-        state.clear()
-        return handle_backtest(parts, public)
     if len(parts) == 2 and parts[1].isdigit():
         command, grid = parts[0], db.get(Grid, int(parts[1]))
         if grid is None:
@@ -155,7 +134,10 @@ def handle(text, state, db, public, key) -> str:
         if command == "إيقاف":
             kill(db, grid_id=grid.id)
             return f"أوقفت #{grid.id}."
-        if command == "تشغيل" and resume(db, grid):
+        if command == "تشغيل" and grid.status in ("stopped", "paused"):
+            old = db.scalars(select(Rebalance).where(Rebalance.old_id == grid.id)).first()
+            grid.status = "retiring" if old else "active"
+            db.commit()
             return f"شُغلت #{grid.id}."
         if command == "تفاصيل":
             orders = db.scalars(select(Order).where(Order.grid_id == grid.id)).all()
