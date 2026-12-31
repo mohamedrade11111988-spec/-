@@ -72,3 +72,63 @@ def test_auth_list_and_stop(monkeypatch):
     assert prefs.status_code == 200
     assert client.get("/api/preferences", headers=headers).json()["fee_percent"] == "0.15"
     app.dependency_overrides.clear()
+
+
+def test_dashboard_backtest_and_multitimeframe_reposition(monkeypatch):
+    from math import sin
+    from decimal import Decimal as D
+    from pydantic import SecretStr
+    from sqlalchemy.pool import StaticPool
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from test_engine import M
+    from app.core.config import get_settings
+    from app.dashboard.api import get_db, get_public
+    from app.db.models import Base, Grid, Setting
+    from app.execution.engine import start
+    from app.main import app
+    from app.strategy.grid import plan_grid
+
+    engine = create_engine("sqlite://", poolclass=StaticPool,
+                           connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    db = Session(engine)
+    grid = Grid(symbol="BTC/USDT", capital=D(370), lower=D(80), upper=D(120))
+    db.add(grid)
+    db.flush()
+    start(db, grid, plan_grid(D(370), D(80), D(120), 8, M), D(100))
+
+    class Public:
+        def market(self, symbol):
+            return M
+        def price(self, symbol):
+            return D(100)
+        def candles(self, symbol, timeframe="1h", limit=700):
+            return [(100 + 3*sin(i/3) + .5, 100 + 3*sin(i/3) - .5,
+                     100 + 3*sin(i/3)) for i in range(limit)]
+
+    monkeypatch.setattr(get_settings(), "dashboard_token", SecretStr("tok"))
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_public] = Public
+    client, headers = TestClient(app), {"Authorization": "Bearer tok"}
+
+    bt = client.post("/api/backtest", headers=headers,
+                     json={"symbol": "BTCUSDT", "capital": 370,
+                           "timeframe": "1h", "candles": 700})
+    assert bt.status_code == 200
+    assert bt.json()["result"]["tested_candles"] == 500
+
+    preview = client.get(f"/api/grids/{grid.id}/ai-rebalance-preview?timeframe=1h",
+                         headers=headers)
+    assert preview.status_code == 200
+    assert preview.json()["recommendation"]["trend_alignment"] in (0, 1, 2, 3)
+    queued = client.post(f"/api/grids/{grid.id}/ai-rebalance", headers=headers,
+                         json={"timeframe": "4h"})
+    assert queued.status_code == 200
+    assert db.get(Setting, f"rebalance_tf:{grid.id}").value == "4h"
+    assert db.get(Setting, f"force:{grid.id}").value == "1"
+    assert client.post("/api/backtest", headers=headers,
+                       json={"symbol": "BTC", "capital": 370, "timeframe": "2h"}).status_code == 422
+    app.dependency_overrides.clear()
+    db.close()
+    engine.dispose()
