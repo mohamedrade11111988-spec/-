@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "smart-grid-log.zip"
+      - ".github/workflows/import-zip.yml"
   workflow_dispatch:
 
 permissions:
