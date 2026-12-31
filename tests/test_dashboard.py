@@ -29,6 +29,21 @@ def test_auth_list_and_stop(monkeypatch):
     assert client.get("/api/grids").status_code == 401
     assert client.post("/api/stop").status_code == 401
     assert client.get("/api/grids", headers=headers).json()[0]["symbol"] == "BTC/USDT"
+    class Public:
+        def ohlcv(self, symbol, timeframe="15m", limit=240):
+            return [{"time": 1735600000, "open": 90000, "high": 91000,
+                     "low": 89000, "close": 90500, "volume": 12}]
+        def price(self, symbol):
+            return D(90550)
+    from app.dashboard.api import get_public
+    app.dependency_overrides[get_public] = Public
+    chart = client.get("/api/grids/1/chart?timeframe=15m", headers=headers)
+    assert chart.status_code == 200
+    assert chart.json()["symbol"] == "BTC/USDT"
+    assert chart.json()["candles"][0]["close"] == 90500
+    assert chart.json()["current_price"] == "90550"
+    assert client.get("/api/grids/1/chart?timeframe=2h", headers=headers).status_code == 422
+    app.dependency_overrides.pop(get_public, None)
     client.post("/api/stop", headers=headers)
     assert grid.status == "stopped"
     resumed = client.post(f"/api/grids/{grid.id}/resume", headers=headers)
