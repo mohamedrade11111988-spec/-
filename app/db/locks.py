@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from hashlib import sha256
 import logging
+import time
 
 from sqlalchemy import create_engine, text
 
@@ -25,14 +26,17 @@ def process_lock(name: str):
     acquired = False
     key = _lock_key(name)
     try:
-        connection = engine.connect()
-        acquired = bool(connection.scalar(
-            text("SELECT pg_try_advisory_lock(:lock_key)"), {"lock_key": key}
-        ))
-        if not acquired:
-            log.warning("Background process %s is already active on another replica", name)
-            yield None
-            return
+        while True:
+            connection = engine.connect()
+            acquired = bool(connection.scalar(
+                text("SELECT pg_try_advisory_lock(:lock_key)"), {"lock_key": key}
+            ))
+            if acquired:
+                break
+            connection.close()
+            connection = None
+            log.info("Process %s is waiting for the previous replica to release its lock", name)
+            time.sleep(3)
         log.info("Acquired singleton process lock: %s", name)
         yield connection
     finally:
