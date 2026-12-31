@@ -38,6 +38,7 @@ def run_grid(db, grid, public):
             grid.status = "retiring"
             db.commit()
             cancel_buys(db, grid, paper)
+            paper.tick(price)  # preserve SELL fills while retiring the old grid
             sync(db, grid, paper, market, price)
             free = grid.capital - locked_capital(db, grid)
             plan = plan_grid(free, lower, upper, levels, market)
@@ -61,6 +62,7 @@ def run_grid(db, grid, public):
     # A retiring grid cancels BUY orders only and preserves all SELL inventory orders.
     if grid.status == "retiring":
         cancel_buys(db, grid, paper)
+        paper.tick(price)  # existing SELL orders remain executable after stop/end
         sync(db, grid, paper, market, price)
         return
     paper.tick(price)
