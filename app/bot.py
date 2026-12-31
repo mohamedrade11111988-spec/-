@@ -74,7 +74,9 @@ def main(stop_event: threading.Event | None = None):
                         with session() as db:
                             if data.startswith("m:"):
                                 action = data[2:]
-                                if action in ("grids", "manage"):
+                                if action == "home":
+                                    reply, rows = "لوحة التحكم الرئيسية\\nاختر العملية المطلوبة:", MAIN_MENU
+                                elif action in ("grids", "manage"):
                                     reply, rows = panel.grid_list(db)
                                 elif action == "risk":
                                     reply, rows = panel.risk_menu(db)
